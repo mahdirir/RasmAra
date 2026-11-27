@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.0.3] - 2026-11-27
+
+### Added
+- rasmara.window.run_app: sokol-backed application runner (WindowConfig, AppCallbacks).
+- examples/clear.v: animated clear-color window (Phase 1 milestone).
+
 ## [0.0.2] - 2026-11-27
 
 ### Added
@@ -10,6 +16,6 @@
 
 ### Added
 - Project skeleton: v.mod, module layout, AGENTS.md, README, GOAL, ROADMAP, SPEC, USAGE, API, CHANGELOG.
-- Module stubs for all submodules (math, core, backend, window, input, draw2d, text, mesh, material, scene, asset, audio, ui, debug, shader) plus backend and shader sub-backends.
+- Module stubs for all submodules.
 - Phase 0 tests: version and backend_name.
 - CI workflow (fmt, vet, test) on Windows/Linux/macOS.
