@@ -158,5 +158,8 @@ pub fn load_mesh(path string) !mesh.Mesh {
 	if path.ends_with('.obj') {
 		return load_obj(path)
 	}
-	return error('asset: unsupported mesh format (only .obj for now): ${path}')
+	if path.ends_with('.glb') {
+		return load_gltf(path)
+	}
+	return error('asset: unsupported mesh format (.obj, .glb): ${path}')
 }
