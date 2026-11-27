@@ -19,6 +19,14 @@ jobs:
         uses: vlang/setup-v@v1
         with:
           check-latest: true
+      - name: Install harfara (text dependency)
+        run: |
+          git clone https://github.com/harfara/harfara.git $HOME/harfara
+          cd $HOME/harfara && v install --local . || true
+          # make harfara importable
+          mkdir -p $HOME/.vmodules
+          cp -r $HOME/harfara $HOME/.vmodules/harfara
+        shell: bash
       - name: Format check
         run: v fmt -l .
       - name: Vet

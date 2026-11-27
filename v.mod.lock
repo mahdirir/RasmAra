@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "modules": {
+        "C:\\Users\\MR\\Projects\\harfara": {
+            "requested": "C:\\Users\\MR\\Projects\\harfara",
+            "resolved": "v0.0.0-20261124200602-06b0b7cf3907",
+            "revision": "06b0b7cf390786c45e3cb551212b366430a92428",
+            "url": "C:\\Users\\MR\\Projects\\harfara",
+            "hash": "b9bde424cc867fa38ab2e4d7b627d60786576db737be596bf2a2d7b8f992cf0f"
+        }
+    }
+}
