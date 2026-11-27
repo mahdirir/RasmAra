@@ -14,8 +14,8 @@ pub mut:
 	ao        f32        = 1.0
 	emissive  core.Color = core.black
 	// texture slots (sokol image ids; 0 = none). Wired into shader in P4.
-	albedo_tex  u64 = 0
-	normal_tex  u64 = 0
+	albedo_tex    u64 = 0
+	normal_tex    u64 = 0
 	roughness_tex u64 = 0
 	metallic_tex  u64 = 0
 }
