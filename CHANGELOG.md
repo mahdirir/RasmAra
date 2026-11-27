@@ -1,29 +1,30 @@
 # Changelog
 
+## [0.0.6] - 2026-11-27
+
+### Added
+- rasmara.ui: immediate-mode (label, button, checkbox, slider, separator) and retained mode (Widget, Button, Label, Container).
+- examples/ui_demo.v.
+
 ## [0.0.5] - 2026-11-27
 
 ### Added
-- rasmara.audio: AudioDevice wrapping sokol.audio (streaming), with test.
+- rasmara.audio: AudioDevice wrapping sokol.audio.
 
 ## [0.0.4] - 2026-11-27
 
 ### Added
-- rasmara.maths: Vec2/3/4, Mat4 (identity, perspective, ortho, look_at, mul, to_slice).
-- rasmara.mesh: Mesh + gen_mesh_cube.
-- rasmara.scene: Camera3D view/proj, Node, Light, Model, Scene.
-- examples/cube3d.v.
+- rasmara.maths, mesh, scene, cube3d example.
 
 ## [0.0.3] - 2026-11-27
 
 ### Added
-- rasmara.window.run_app.
-- examples/clear.v, drawing.v.
+- rasmara.window.run_app, clear/drawing examples.
 
 ## [0.0.2] - 2026-11-27
 
 ### Added
-- core.Handle / HandleTable[T].
-- backend.Backend interface, Device, resource descs, SokolBackend.
+- core.Handle / HandleTable[T], backend.Backend interface.
 
 ## [0.0.1] - 2026-11-27
 
