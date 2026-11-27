@@ -158,3 +158,17 @@ fn sinf(x f32) f32 {
 	aa := a * a
 	return a - a * aa / 6.0 + a * aa * aa / 120.0 - a * aa * aa * aa / 5040.0
 }
+
+// texture draws a textured quad. img + smp are sokol gfx image/sampler.
+pub fn (d &Draw2D) texture(img gfx.Image, smp gfx.Sampler, x f32, y f32, w f32, h f32, tint core.Color) {
+	sgl.enable_texture()
+	sgl.texture(img, smp)
+	sgl.c4b(tint.r, tint.g, tint.b, tint.a)
+	sgl.begin_quads()
+	sgl.v2f_t2f(x, y, 0, 0)
+	sgl.v2f_t2f(x + w, y, 1, 0)
+	sgl.v2f_t2f(x + w, y + h, 1, 1)
+	sgl.v2f_t2f(x, y + h, 0, 1)
+	sgl.end()
+	sgl.disable_texture()
+}
