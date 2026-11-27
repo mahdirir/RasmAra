@@ -79,16 +79,61 @@ pub fn (n &Node) traverse(visit fn (&Node)) {
 	}
 }
 
-// local_transform builds the local transformation matrix (translation + scale;
-// Euler rotation is a TODO to apply a clean R=Rz*Ry*Rx basis).
+// local_transform builds the local transformation matrix as T * R * S.
+// rotation is Euler angles in degrees (X then Y then Z), R = Rz * Ry * Rx.
 pub fn (n &Node) local_transform() maths.Mat4 {
+	rx := n.rotation.x * math.pi / 180.0
+	ry := n.rotation.y * math.pi / 180.0
+	rz := n.rotation.z * math.pi / 180.0
+	cx := f32(math.cosf(rx))
+	sx := f32(math.sinf(rx))
+	cy := f32(math.cosf(ry))
+	sy := f32(math.sinf(ry))
+	cz := f32(math.cosf(rz))
+	sz := f32(math.sinf(rz))
+	// Rx, Ry, Rz (3x3). R = Rz * Ry * Rx
+	// Rx = [[1,0,0],[0,cx,-sx],[0,sx,cx]]
+	// Ry = [[cy,0,sy],[0,1,0],[-sy,0,cy]]
+	// Rz = [[cz,-sz,0],[sz,cz,0],[0,0,1]]
+	// Compute R = Rz*Ry*Rx (column-major 3x3 basis)
+	// first Ry*Rx:
+	ryx00 := cy
+	ryx01 := sy * sx
+	ryx02 := sy * cx
+	ryx10 := 0.0
+	ryx11 := cx
+	ryx12 := -sx
+	ryx20 := -sy
+	ryx21 := cy * sx
+	ryx22 := cy * cx
+	// then Rz * (Ry*Rx):
+	r00 := cz * ryx00 - sz * ryx10
+	r01 := cz * ryx01 - sz * ryx11
+	r02 := cz * ryx02 - sz * ryx12
+	r10 := sz * ryx00 + cz * ryx10
+	r11 := sz * ryx01 + cz * ryx11
+	r12 := sz * ryx02 + cz * ryx12
+	r20 := ryx20
+	r21 := ryx21
+	r22 := ryx22
+	// column-major: m[col*4+row]; scale columns
+	sxv := n.scale.x
+	syv := n.scale.y
+	szv := n.scale.z
 	mut t := maths.identity()
+	t.m[0] = r00 * sxv
+	t.m[1] = r10 * sxv
+	t.m[2] = r20 * sxv
+	t.m[4] = r01 * syv
+	t.m[5] = r11 * syv
+	t.m[6] = r21 * syv
+	t.m[8] = r02 * szv
+	t.m[9] = r12 * szv
+	t.m[10] = r22 * szv
 	t.m[3] = n.position.x
 	t.m[7] = n.position.y
 	t.m[11] = n.position.z
-	t.m[0] = n.scale.x
-	t.m[5] = n.scale.y
-	t.m[10] = n.scale.z
+	t.m[15] = 1.0
 	return t
 }
 
