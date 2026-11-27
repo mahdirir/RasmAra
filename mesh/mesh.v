@@ -5,7 +5,6 @@
 module mesh
 
 import rasmara.math
-import rasmara.core
 
 // Vec3 alias for ergonomics (reuses math.vec in full impl).
 pub type Vec3 = math.Vec3
