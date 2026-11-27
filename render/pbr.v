@@ -22,7 +22,21 @@ pub mut:
 	model [16]f32
 }
 
+@[typedef]
+pub struct C.fs_params_t {
+pub mut:
+	camera_pos  [3]f32
+	_pad12      [4]u8
+	base_color  [4]f32
+	material    [4]f32
+	ambient     [3]f32
+	num_lights  int
+	light_dir   [4][4]f32
+	light_color [4][4]f32
+}
+
 const pbr_stride = int(sizeof(f32) * 8)
+const max_lights = 4
 
 // render_scene_pbr renders a scene with PBR. (call inside a gfx pass)
 pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
@@ -51,8 +65,8 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 	proj := cam.proj_matrix(aspect)
 	mvp_base := proj.mul(view)
 
-	light_dir := if s.lights.len > 0 { s.lights[0].direction } else { maths.Vec3{0, -1, -1} }
-	light_color := if s.lights.len > 0 { s.lights[0].color } else { core.white }
+	// gather lights (directional, up to max_lights)
+	num_lights := if s.lights.len < max_lights { s.lights.len } else { max_lights }
 
 	for m in s.models {
 		if isnil(m.mesh) {
@@ -75,30 +89,46 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		copy16(mut vs.model, model_m)
 		gfx.apply_uniforms(.vs, 0, gfx.Range{ ptr: &vs, size: uint(sizeof(vs)) })
 
-		// fs_params (24 floats, std140 layout)
-		mut fs := [24]f32{}
-		fs[0] = light_dir.x
-		fs[1] = light_dir.y
-		fs[2] = light_dir.z
-		fs[4] = f32(light_color.r) / 255.0
-		fs[5] = f32(light_color.g) / 255.0
-		fs[6] = f32(light_color.b) / 255.0
-		fs[8] = cam.position.x
-		fs[9] = cam.position.y
-		fs[10] = cam.position.z
-		// base_color from material
+		// fs_params
+		mut fs := C.fs_params_t{}
+		fs.camera_pos[0] = cam.position.x
+		fs.camera_pos[1] = cam.position.y
+		fs.camera_pos[2] = cam.position.z
 		mat := m.material
-		fs[12] = f32(mat.albedo.r) / 255.0
-		fs[13] = f32(mat.albedo.g) / 255.0
-		fs[14] = f32(mat.albedo.b) / 255.0
-		fs[15] = f32(mat.albedo.a) / 255.0
-		fs[16] = mat.metallic
-		fs[17] = mat.roughness
-		fs[18] = 1.0 // ao
-		fs[20] = 0.03 // ambient
-		fs[21] = 0.03
-		fs[22] = 0.03
-		gfx.apply_uniforms(.fs, 0, gfx.Range{ ptr: unsafe { &fs[0] }, size: uint(24 * 4) })
+		fs.base_color[0] = f32(mat.albedo.r) / 255.0
+		fs.base_color[1] = f32(mat.albedo.g) / 255.0
+		fs.base_color[2] = f32(mat.albedo.b) / 255.0
+		fs.base_color[3] = f32(mat.albedo.a) / 255.0
+		fs.material[0] = mat.metallic
+		fs.material[1] = mat.roughness
+		fs.material[2] = 1.0 // ao
+		fs.ambient[0] = 0.03
+		fs.ambient[1] = 0.03
+		fs.ambient[2] = 0.03
+		fs.num_lights = num_lights
+		for i in 0 .. num_lights {
+			l := s.lights[i]
+			fs.light_dir[i][0] = l.direction.x
+			fs.light_dir[i][1] = l.direction.y
+			fs.light_dir[i][2] = l.direction.z
+			fs.light_dir[i][3] = 0.0
+			fs.light_color[i][0] = f32(l.color.r) / 255.0
+			fs.light_color[i][1] = f32(l.color.g) / 255.0
+			fs.light_color[i][2] = f32(l.color.b) / 255.0
+			fs.light_color[i][3] = l.intensity
+		}
+		// default light if none
+		if num_lights == 0 {
+			fs.num_lights = 1
+			fs.light_dir[0][0] = 0
+			fs.light_dir[0][1] = -1
+			fs.light_dir[0][2] = -1
+			fs.light_color[0][0] = 1
+			fs.light_color[0][1] = 1
+			fs.light_color[0][2] = 1
+			fs.light_color[0][3] = 1
+		}
+		gfx.apply_uniforms(.fs, 0, gfx.Range{ ptr: &fs, size: uint(sizeof(fs)) })
 
 		gfx.apply_bindings(&bind)
 		gfx.draw(0, m.mesh.indices.len, 1)

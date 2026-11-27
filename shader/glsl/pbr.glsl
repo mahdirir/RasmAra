@@ -26,13 +26,16 @@ in vec3 world_pos;
 in vec3 world_normal;
 in vec2 v_uv;
 
+#define MAX_LIGHTS 4
+
 uniform fs_params {
-    vec3 light_dir;
-    vec3 light_color;
     vec3 camera_pos;
-    vec4 base_color;   // rgb + a
-    vec4 material;    // metallic, roughness, ao, unused
-    vec3 ambient;     // ambient color/intensity
+    vec4 base_color;
+    vec4 material;     // metallic, roughness, ao, unused
+    vec3 ambient;
+    int num_lights;
+    vec4 light_dir[MAX_LIGHTS];    // xyz = direction (light travels), w unused
+    vec4 light_color[MAX_LIGHTS];  // rgb = color, w = intensity
 };
 
 out vec4 frag_color;
@@ -65,8 +68,6 @@ vec3 fresnel_schlick(float cos_theta, vec3 f0) {
 void main() {
     vec3 n = normalize(world_normal);
     vec3 v = normalize(camera_pos - world_pos);
-    vec3 l = normalize(-light_dir);
-    vec3 h = normalize(v + l);
 
     vec3 albedo = base_color.rgb;
     float metallic = material.x;
@@ -75,34 +76,36 @@ void main() {
 
     vec3 f0 = vec3(0.04);
     f0 = mix(f0, albedo, metallic);
-
-    float ndl = max(dot(n, l), 0.0);
     float ndv = max(dot(n, v), 0.0);
 
-    // Cook-Torrance BRDF
-    float ndf = distribution_ggx(n, h, roughness);
-    float g   = geometry_smith(n, v, l, roughness);
-    vec3  f   = fresnel_schlick(max(dot(h, v), 0.0), f0);
+    vec3 Lo = vec3(0.0);
+    int count = num_lights;
+    if (count > MAX_LIGHTS) count = MAX_LIGHTS;
+    for (int i = 0; i < count; i++) {
+        vec3 l = normalize(-light_dir[i].xyz);
+        vec3 h = normalize(v + l);
+        float ndl = max(dot(n, l), 0.0);
 
-    vec3 numerator = ndf * g * f;
-    float denominator = 4.0 * ndv * ndl + 0.0001;
-    vec3 specular = numerator / denominator;
+        float ndf = distribution_ggx(n, h, roughness);
+        float g   = geometry_smith(n, v, l, roughness);
+        vec3  f   = fresnel_schlick(max(dot(h, v), 0.0), f0);
 
-    vec3 kS = f;
-    vec3 kD = vec3(1.0) - kS;
-    kD *= 1.0 - metallic;
+        vec3 numerator = ndf * g * f;
+        float denominator = 4.0 * ndv * ndl + 0.0001;
+        vec3 specular = numerator / denominator;
 
-    vec3 radiance = light_color;
-    vec3 Lo = (kD * albedo / PI + specular) * radiance * ndl;
+        vec3 kS = f;
+        vec3 kD = vec3(1.0) - kS;
+        kD *= 1.0 - metallic;
 
-    // ambient
+        vec3 radiance = light_color[i].rgb * light_color[i].w;
+        Lo += (kD * albedo / PI + specular) * radiance * ndl;
+    }
+
     vec3 ambient = ambient * albedo * ao;
     vec3 color = ambient + Lo;
-
-    // HDR tonemap + gamma
     color = color / (color + vec3(1.0));
     color = pow(color, vec3(1.0 / 2.2));
-
     frag_color = vec4(color, base_color.a);
 }
 @end
