@@ -28,3 +28,6 @@ bin/
 
 # V manifests
 *.manifest
+
+# V lock file
+v.mod.lock
