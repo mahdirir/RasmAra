@@ -134,7 +134,7 @@ pub fn (mut d Draw2D) end() {
 }
 
 // cosf/sinf: Taylor-series approximations (range-reduced) so draw2d does not
-// depend on stdlib math (which is shadowed by rasmara.math within this module).
+// depend on stdlib math (which is shadowed by rasmara.maths within this module).
 fn cosf(x f32) f32 {
 	mut a := x
 	for a > 3.14159265 {

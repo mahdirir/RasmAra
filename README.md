@@ -38,7 +38,7 @@ v install --git https://github.com/harfara/harfara
 | Import | Owns |
 |---|---|
 | `rasmara` | root: version, backend selection |
-| `rasmara.math` | Vec2/3/4, Mat4, Quat, transform |
+| `rasmara.maths` | Vec2/3/4, Mat4, Quat, transform |
 | `rasmara.core` | Color, Rect, handles, errors |
 | `rasmara.backend` | Backend interface + sokol/wgpu/vulkan/metal/dx12 |
 | `rasmara.window` | Window + events |

@@ -27,7 +27,7 @@ Contributor contract for RasmAra (V graphics/game library). Short, actionable.
 - TDD: write the test first, watch it fail, then implement.
 
 ## Modules
-rasmara, rasmara.math, rasmara.core, rasmara.backend, rasmara.window, rasmara.input,
+rasmara, rasmara.maths, rasmara.core, rasmara.backend, rasmara.window, rasmara.input,
 rasmara.draw2d, rasmara.text, rasmara.mesh, rasmara.material, rasmara.scene,
 rasmara.asset, rasmara.audio, rasmara.ui, rasmara.debug, rasmara.shader.
 

@@ -7,7 +7,7 @@ See SPEC.md for the contract and ROADMAP.md for status.
 - `version string`
 - `backend_name() string`
 
-## rasmara.math
+## rasmara.maths
 - `Vec2`, `Vec3`, `Vec4`, `Mat4`
 - `identity() Mat4`
 
