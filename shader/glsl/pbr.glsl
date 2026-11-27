@@ -41,6 +41,12 @@ uniform fs_params {
 
 uniform texture2D albedo_tex;
 uniform sampler albedo_smp;
+uniform texture2D normal_tex;
+uniform sampler normal_smp;
+uniform texture2D rough_tex;
+uniform sampler rough_smp;
+uniform texture2D metal_tex;
+uniform sampler metal_smp;
 
 out vec4 frag_color;
 
@@ -74,9 +80,13 @@ void main() {
     vec3 v = normalize(camera_pos - world_pos);
 
     vec3 albedo = base_color.rgb * texture(sampler2D(albedo_tex, albedo_smp), v_uv).rgb;
-    float metallic = material.x;
-    float roughness = clamp(material.y, 0.04, 1.0);
+    float metallic = material.x * texture(sampler2D(metal_tex, metal_smp), v_uv).r;
+    float roughness = clamp(material.y * texture(sampler2D(rough_tex, rough_smp), v_uv).r, 0.04, 1.0);
     float ao = material.z;
+
+    // cheap detail-normal perturbation (flat default normal map leaves n unchanged)
+    vec3 nmap = texture(sampler2D(normal_tex, normal_smp), v_uv).xyz * 2.0 - 1.0;
+    n = normalize(n + vec3(nmap.x, nmap.y, 0.0));
 
     vec3 f0 = vec3(0.04);
     f0 = mix(f0, albedo, metallic);

@@ -13,11 +13,11 @@ pub mut:
 	metallic  f32        = 0.0
 	ao        f32        = 1.0
 	emissive  core.Color = core.black
-	// texture slots (sokol image ids; 0 = none). Wired into shader in P4.
-	albedo_tex    u64 = 0
-	normal_tex    u64 = 0
-	roughness_tex u64 = 0
-	metallic_tex  u64 = 0
+	// texture slots: sokol image ids stored as u64 (0 = use built-in default)
+	albedo_tex    u64
+	normal_tex    u64
+	roughness_tex u64
+	metallic_tex  u64
 }
 
 // default_material returns a plain white non-metallic PBR material.

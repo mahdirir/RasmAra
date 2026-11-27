@@ -8,7 +8,6 @@ module render
 import sokol.gfx
 import rasmara.mesh
 import rasmara.maths
-import rasmara.core
 import rasmara.scene
 
 #include "@VMODROOT/shader/glsl/pbr.h"
@@ -62,18 +61,12 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 	pipeline := gfx.make_pipeline(&pd)
 	gfx.apply_pipeline(pipeline)
 
-	// default 1x1 white texture + sampler for un-textured materials
-	mut white_px := [u8(255), 255, 255, 255]!
-	mut white_desc := gfx.ImageDesc{}
-	unsafe { vmemset(&white_desc, 0, int(sizeof(white_desc))) }
-	white_desc.width = 1
-	white_desc.height = 1
-	white_desc.pixel_format = .rgba8
-	white_desc.data.subimage[0][0] = gfx.Range{ ptr: unsafe { &white_px[0] }, size: 4 }
-	white_img := gfx.make_image(&white_desc)
+	// default 1x1 textures: white (albedo/metal/rough) + flat normal
+	white_img := make_pbr_default_image([u8(255), 255, 255, 255]!)
+	flat_img := make_pbr_default_image([u8(128), 128, 255, 255]!)
 	mut smp_desc := gfx.SamplerDesc{}
 	unsafe { vmemset(&smp_desc, 0, int(sizeof(smp_desc))) }
-	albedo_smp := gfx.make_sampler(&smp_desc)
+	pbr_smp := gfx.make_sampler(&smp_desc)
 
 	cam := s.camera
 	view := cam.view_matrix()
@@ -97,8 +90,15 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		unsafe { vmemset(&bind, 0, int(sizeof(bind))) }
 		bind.vertex_buffers[0] = vbuf
 		bind.index_buffer = ibuf
+		// texture slots: 0=albedo, 1=metal, 2=rough, 3=normal (see pbr.h)
 		bind.fs.images[0] = white_img
-		bind.fs.samplers[0] = albedo_smp
+		bind.fs.images[1] = white_img
+		bind.fs.images[2] = white_img
+		bind.fs.images[3] = flat_img
+		bind.fs.samplers[0] = pbr_smp
+		bind.fs.samplers[1] = pbr_smp
+		bind.fs.samplers[2] = pbr_smp
+		bind.fs.samplers[3] = pbr_smp
 
 		// vs_params
 		mut vs := C.vs_params_t{}
@@ -112,6 +112,19 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		fs.camera_pos[1] = cam.position.y
 		fs.camera_pos[2] = cam.position.z
 		mat := m.material
+		// material texture slots store sokol image ids (0 = default texture)
+		if mat.albedo_tex != 0 {
+			bind.fs.images[0] = gfx.Image{ id: u32(mat.albedo_tex) }
+		}
+		if mat.metallic_tex != 0 {
+			bind.fs.images[1] = gfx.Image{ id: u32(mat.metallic_tex) }
+		}
+		if mat.roughness_tex != 0 {
+			bind.fs.images[2] = gfx.Image{ id: u32(mat.roughness_tex) }
+		}
+		if mat.normal_tex != 0 {
+			bind.fs.images[3] = gfx.Image{ id: u32(mat.normal_tex) }
+		}
 		fs.base_color[0] = f32(mat.albedo.r) / 255.0
 		fs.base_color[1] = f32(mat.albedo.g) / 255.0
 		fs.base_color[2] = f32(mat.albedo.b) / 255.0
@@ -162,6 +175,16 @@ fn copy16(mut dst [16]f32, src maths.Mat4) {
 	for i in 0 .. 16 {
 		dst[i] = src.m[i]
 	}
+}
+
+fn make_pbr_default_image(px [4]u8) gfx.Image {
+	mut desc := gfx.ImageDesc{}
+	unsafe { vmemset(&desc, 0, int(sizeof(desc))) }
+	desc.width = 1
+	desc.height = 1
+	desc.pixel_format = .rgba8
+	desc.data.subimage[0][0] = gfx.Range{ ptr: unsafe { &px[0] }, size: 4 }
+	return gfx.make_image(&desc)
 }
 
 fn make_pbr_buffer(m &mesh.Mesh) gfx.Buffer {
