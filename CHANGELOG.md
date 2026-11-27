@@ -1,15 +1,20 @@
 # Changelog
 
+## [0.0.9] - 2026-11-27
+
+### Added
+- rasmara.asset: load_obj (Wavefront OBJ parser) + test.
+- rasmara.debug: GPU markers.
+
 ## [0.0.8] - 2026-11-27
 
 ### Added
-- rasmara.shader: RasmShader (RS) lexer + transpiler (mut->var) to WGSL, with tests.
-- rasmara.debug: GPU push/pop markers.
+- rasmara.shader: RasmShader lexer + transpiler.
 
 ## [0.0.7] - 2026-11-27
 
 ### Added
-- rasmara.render_graph, rasmara.asset.
+- rasmara.render_graph, rasmara.asset (load_image/load_texture).
 
 ## [0.0.6] - 2026-11-27
 
