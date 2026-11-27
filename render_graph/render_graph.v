@@ -21,16 +21,16 @@ pub mut:
 
 pub struct Pass {
 pub:
-	name     string
-	execute  fn (ctx PassContext) = unsafe { nil }
-	reads    []ResourceHandle
-	writes   []ResourceHandle
+	name    string
+	execute fn (ctx PassContext) = unsafe { nil }
+	reads   []ResourceHandle
+	writes  []ResourceHandle
 }
 
 pub struct PassBuilder {
 pub mut:
-	graph &RenderGraph
-	reads []ResourceHandle
+	graph  &RenderGraph
+	reads  []ResourceHandle
 	writes []ResourceHandle
 }
 
@@ -58,10 +58,10 @@ pub fn (mut g RenderGraph) add_pass(name string, setup fn (mut PassBuilder), exe
 	mut pb := PassBuilder{ graph: &g }
 	setup(mut pb)
 	g.passes << Pass{
-		name: name
+		name:    name
 		execute: execute
-		reads: pb.reads
-		writes: pb.writes
+		reads:   pb.reads
+		writes:  pb.writes
 	}
 }
 
