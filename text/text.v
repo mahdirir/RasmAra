@@ -10,9 +10,9 @@ import rasmara.core
 
 pub struct TextDrawOpts {
 pub:
-	size      f32 = 16
-	color     core.Color = core.Color{ 255, 255, 255, 255 }
-	max_width f32 = 0 // 0 = no wrap
+	size      f32        = 16
+	color     core.Color = core.Color{255, 255, 255, 255}
+	max_width f32        = 0 // 0 = no wrap
 }
 
 pub struct ShapedLine {
