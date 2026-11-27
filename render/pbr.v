@@ -62,6 +62,19 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 	pipeline := gfx.make_pipeline(&pd)
 	gfx.apply_pipeline(pipeline)
 
+	// default 1x1 white texture + sampler for un-textured materials
+	mut white_px := [u8(255), 255, 255, 255]!
+	mut white_desc := gfx.ImageDesc{}
+	unsafe { vmemset(&white_desc, 0, int(sizeof(white_desc))) }
+	white_desc.width = 1
+	white_desc.height = 1
+	white_desc.pixel_format = .rgba8
+	white_desc.data.subimage[0][0] = gfx.Range{ ptr: unsafe { &white_px[0] }, size: 4 }
+	white_img := gfx.make_image(&white_desc)
+	mut smp_desc := gfx.SamplerDesc{}
+	unsafe { vmemset(&smp_desc, 0, int(sizeof(smp_desc))) }
+	albedo_smp := gfx.make_sampler(&smp_desc)
+
 	cam := s.camera
 	view := cam.view_matrix()
 	proj := cam.proj_matrix(aspect)
@@ -84,6 +97,8 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		unsafe { vmemset(&bind, 0, int(sizeof(bind))) }
 		bind.vertex_buffers[0] = vbuf
 		bind.index_buffer = ibuf
+		bind.fs.images[0] = white_img
+		bind.fs.samplers[0] = albedo_smp
 
 		// vs_params
 		mut vs := C.vs_params_t{}

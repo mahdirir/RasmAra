@@ -39,6 +39,9 @@ uniform fs_params {
     vec4 light_color[MAX_LIGHTS];  // rgb = color, w = intensity
 };
 
+uniform texture2D albedo_tex;
+uniform sampler albedo_smp;
+
 out vec4 frag_color;
 
 const float PI = 3.14159265359;
@@ -70,7 +73,7 @@ void main() {
     vec3 n = normalize(world_normal);
     vec3 v = normalize(camera_pos - world_pos);
 
-    vec3 albedo = base_color.rgb;
+    vec3 albedo = base_color.rgb * texture(sampler2D(albedo_tex, albedo_smp), v_uv).rgb;
     float metallic = material.x;
     float roughness = clamp(material.y, 0.04, 1.0);
     float ao = material.z;
