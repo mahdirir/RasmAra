@@ -85,9 +85,9 @@ pub fn load_gltf(path string) !mesh.Mesh {
 
 	return mesh.Mesh{
 		vertices: positions
-		normals: normals
-		uvs: uvs
-		indices: indices
+		normals:  normals
+		uvs:      uvs
+		indices:  indices
 	}
 }
 
@@ -148,7 +148,11 @@ fn read_indices(acc map[string]json2.Any, views []json2.Any, bin []u8) []u32 {
 	mut out := []u32{cap: count}
 	mut i := 0
 	for i < count {
-		o := byte_offset + i * if byte_stride != 0 { byte_stride } else { component_size(component_type) }
+		o := byte_offset + i * if byte_stride != 0 {
+			byte_stride
+		} else {
+			component_size(component_type)
+		}
 		match component_type {
 			5125 { // u32
 				if o + 4 > bin.len { break }

@@ -12,10 +12,10 @@ import rasmara.mesh
 
 pub struct Image {
 pub:
-	width  int
-	height int
+	width    int
+	height   int
 	channels int
-	data   &u8
+	data     &u8
 }
 
 // load_image loads an image from disk via stbi (RGBA).
@@ -23,10 +23,10 @@ pub fn load_image(path string) !Image {
 	params := stbi.LoadParams{ desired_channels: 4 }
 	img := stbi.load(path, params) or { return error('asset: cannot load image: ${err}') }
 	return Image{
-		width: img.width
-		height: img.height
+		width:    img.width
+		height:   img.height
 		channels: img.nr_channels
-		data: img.data
+		data:     img.data
 	}
 }
 
@@ -41,7 +41,7 @@ pub fn load_texture(path string) !gfx.Image {
 	desc.usage = .immutable
 	desc.pixel_format = .rgba8
 	desc.data.subimage[0][0] = gfx.Range{
-		ptr: img.data
+		ptr:  img.data
 		size: uint(img.width * img.height * 4)
 	}
 	tex := gfx.make_image(&desc)
@@ -75,12 +75,12 @@ pub fn load_obj(path string) !mesh.Mesh {
 			x := parts[1].f32()
 			y := parts[2].f32()
 			z := parts[3].f32()
-			positions << maths.Vec3{ x, y, z }
+			positions << maths.Vec3{x, y, z}
 		} else if parts[0] == 'vn' && parts.len >= 4 {
 			x := parts[1].f32()
 			y := parts[2].f32()
 			z := parts[3].f32()
-			normals << maths.Vec3{ x, y, z }
+			normals << maths.Vec3{x, y, z}
 		} else if parts[0] == 'vt' && parts.len >= 3 {
 			u := parts[1].f32()
 			v := parts[2].f32()
@@ -125,7 +125,7 @@ pub fn load_obj(path string) !mesh.Mesh {
 						if vni >= 0 && vni < normals.len {
 							out_norms << normals[vni]
 						} else {
-							out_norms << maths.Vec3{ 0, 1, 0 }
+							out_norms << maths.Vec3{0, 1, 0}
 						}
 						if vti >= 0 && vti * 2 + 1 < uvs.len {
 							out_uvs << uvs[vti * 2]
@@ -147,9 +147,9 @@ pub fn load_obj(path string) !mesh.Mesh {
 	}
 	return mesh.Mesh{
 		vertices: out_verts
-		normals: out_norms
-		uvs: out_uvs
-		indices: indices
+		normals:  out_norms
+		uvs:      out_uvs
+		indices:  indices
 	}
 }
 

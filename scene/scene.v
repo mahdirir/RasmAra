@@ -18,8 +18,8 @@ pub mut:
 	position maths.Vec3
 	rotation maths.Vec3 // Euler angles in degrees
 	scale    maths.Vec3 = maths.Vec3{1, 1, 1}
-	visible  bool      = true
-	parent   &Node     = unsafe { nil }
+	visible  bool       = true
+	parent   &Node      = unsafe { nil }
 	children []&Node
 }
 
@@ -120,17 +120,17 @@ pub fn (n &Node) is_visible() bool {
 
 pub struct Camera3D {
 pub mut:
-	position maths.Vec3 = maths.Vec3{3.2889, 2.3941, 5.6954}
-	target   maths.Vec3
-	up       maths.Vec3 = maths.Vec3{0, 1, 0}
-	fovy     f32       = 60
-	near     f32       = 0.1
-	far      f32       = 1000.0
-	ortho_size f32     = 10
+	position   maths.Vec3 = maths.Vec3{3.2889, 2.3941, 5.6954}
+	target     maths.Vec3
+	up         maths.Vec3 = maths.Vec3{0, 1, 0}
+	fovy       f32        = 60
+	near       f32        = 0.1
+	far        f32        = 1000.0
+	ortho_size f32        = 10
 	projection Projection = .perspective
-	yaw      f32 = 30
-	pitch    f32 = 20
-	distance f32 = 7
+	yaw        f32        = 30
+	pitch      f32        = 20
+	distance   f32        = 7
 }
 
 pub enum Projection {
@@ -170,7 +170,7 @@ pub fn (c Camera3D) proj_matrix(aspect f32) maths.Mat4 {
 
 pub struct Light {
 pub mut:
-	direction maths.Vec3  = maths.Vec3{0, -1, 0}
+	direction maths.Vec3 = maths.Vec3{0, -1, 0}
 	color     core.Color = core.white
 	intensity f32        = 1
 }
@@ -179,7 +179,7 @@ pub struct Model {
 pub mut:
 	mesh     &mesh.Mesh = unsafe { nil }
 	material material.Material
-	node     &Node      = unsafe { nil }
+	node     &Node = unsafe { nil }
 }
 
 pub struct Scene {

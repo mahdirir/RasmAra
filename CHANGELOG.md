@@ -1,10 +1,16 @@
 # Changelog
 
+## [0.0.10] - 2026-11-27
+
+### Added
+- Pure-V glTF 2.0 (.glb) loader + test fixture.
+- scene.Node full tree (add/remove/find/traverse, world_transform), orthographic camera, App/System.
+- examples/demo.v kitchen-sink.
+
 ## [0.0.9] - 2026-11-27
 
 ### Added
-- rasmara.asset: load_obj (Wavefront OBJ parser) + test.
-- rasmara.debug: GPU markers.
+- rasmara.asset.load_obj + test.
 
 ## [0.0.8] - 2026-11-27
 

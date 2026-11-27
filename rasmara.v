@@ -16,7 +16,7 @@
 module rasmara
 
 // version is the library version string.
-pub const version = '0.0.9'
+pub const version = '0.0.10'
 
 // backend_name returns the name of the backend compiled in by default.
 pub fn backend_name() string {
