@@ -159,6 +159,32 @@ pub fn (c Camera3D) view_matrix() maths.Mat4 {
 	return maths.look_at(c.position, c.target, c.up)
 }
 
+// orbit places the camera on a sphere around its target using degrees.
+pub fn (mut c Camera3D) orbit(yaw f32, pitch f32, distance f32) {
+	c.yaw = yaw
+	c.pitch = pitch
+	c.distance = distance
+	yaw_rad := yaw * math.pi / 180.0
+	pitch_rad := pitch * math.pi / 180.0
+	cp := f32(math.cosf(pitch_rad))
+	c.position = maths.Vec3{
+		x: c.target.x + distance * cp * f32(math.sinf(yaw_rad))
+		y: c.target.y + distance * f32(math.sinf(pitch_rad))
+		z: c.target.z + distance * cp * f32(math.cosf(yaw_rad))
+	}
+}
+
+// orbit_by adjusts orbit angles + zoom from mouse/scroll deltas.
+pub fn (mut c Camera3D) orbit_by(dx f32, dy f32, zoom f32) {
+	c.yaw -= dx * 0.3
+	c.pitch += dy * 0.3
+	if c.pitch > 89 { c.pitch = 89 }
+	if c.pitch < -89 { c.pitch = -89 }
+	c.distance -= zoom
+	if c.distance < 0.1 { c.distance = 0.1 }
+	c.orbit(c.yaw, c.pitch, c.distance)
+}
+
 pub fn (c Camera3D) proj_matrix(aspect f32) maths.Mat4 {
 	if c.projection == .orthographic {
 		h := c.ortho_size
