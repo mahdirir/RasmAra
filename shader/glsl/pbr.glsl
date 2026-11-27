@@ -33,6 +33,7 @@ uniform fs_params {
     vec4 base_color;
     vec4 material;     // metallic, roughness, ao, unused
     vec3 ambient;
+    vec3 emissive;
     int num_lights;
     vec4 light_dir[MAX_LIGHTS];    // xyz = direction (light travels), w unused
     vec4 light_color[MAX_LIGHTS];  // rgb = color, w = intensity
@@ -103,7 +104,7 @@ void main() {
     }
 
     vec3 ambient = ambient * albedo * ao;
-    vec3 color = ambient + Lo;
+    vec3 color = ambient + Lo + emissive;
     color = color / (color + vec3(1.0));
     color = pow(color, vec3(1.0 / 2.2));
     frag_color = vec4(color, base_color.a);

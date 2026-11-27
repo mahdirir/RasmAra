@@ -30,6 +30,8 @@ pub mut:
 	base_color  [4]f32
 	material    [4]f32
 	ambient     [3]f32
+	_pad60      [4]u8
+	emissive    [3]f32
 	num_lights  int
 	light_dir   [4][4]f32
 	light_color [4][4]f32
@@ -105,6 +107,9 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		fs.ambient[0] = 0.03
 		fs.ambient[1] = 0.03
 		fs.ambient[2] = 0.03
+		fs.emissive[0] = f32(mat.emissive.r) / 255.0
+		fs.emissive[1] = f32(mat.emissive.g) / 255.0
+		fs.emissive[2] = f32(mat.emissive.b) / 255.0
 		fs.num_lights = num_lights
 		for i in 0 .. num_lights {
 			l := s.lights[i]
