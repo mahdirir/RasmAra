@@ -101,7 +101,7 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		fs.base_color[3] = f32(mat.albedo.a) / 255.0
 		fs.material[0] = mat.metallic
 		fs.material[1] = mat.roughness
-		fs.material[2] = 1.0 // ao
+		fs.material[2] = mat.ao
 		fs.ambient[0] = 0.03
 		fs.ambient[1] = 0.03
 		fs.ambient[2] = 0.03
