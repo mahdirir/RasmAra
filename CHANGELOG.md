@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.13] - 2026-11-27
+
+### Added
+- Full PBR renderer (Cook-Torrance metallic-roughness, HDR tonemap, gamma), ender_scene_pbr.
+- shader/glsl/pbr.glsl + generated pbr.h.
+- examples/lit3d.v uses PBR.
+
+
 ## [0.0.12] - 2026-11-27
 
 ### Added
