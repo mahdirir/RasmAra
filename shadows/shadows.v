@@ -16,11 +16,11 @@ fn C.shadow_depth_shader_desc(gfx.Backend) &gfx.ShaderDesc
 // ShadowMap holds a depth render target + light-space matrix.
 pub struct ShadowMap {
 pub mut:
-	target gfx.Image
-	sampler gfx.Sampler
+	target      gfx.Image
+	sampler     gfx.Sampler
 	light_space maths.Mat4
-	width  int = 1024
-	height int = 1024
+	width       int = 1024
+	height      int = 1024
 }
 
 // light_space_matrix builds an orthographic light-space matrix for a directional light.
@@ -59,7 +59,11 @@ pub fn render_shadow_map(mut sm ShadowMap, s &scene.Scene, light_index int, read
 	if !ready {
 		return
 	}
-	light := if s.lights.len > light_index { s.lights[light_index] } else { scene.Light{ direction: maths.Vec3{0, -1, -1} } }
+	light := if s.lights.len > light_index {
+		s.lights[light_index]
+	} else {
+		scene.Light{ direction: maths.Vec3{0, -1, -1} }
+	}
 	center := if !isnil(s.root) { s.root.position } else { maths.Vec3{} }
 	sm.light_space = light_space_matrix(light.direction, center, 10.0)
 
