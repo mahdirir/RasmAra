@@ -4,23 +4,118 @@
 // rasmara.scene provides Node, Camera, Light, Model, Scene, App/System.
 module scene
 
+import math
 import rasmara.maths
 import rasmara.core
 import rasmara.mesh
 import rasmara.material
-import math
 
+// Node is one transform in a parent-relative scene tree (ported from gg-3d).
+@[heap]
 pub struct Node {
 pub mut:
 	name     string
 	position maths.Vec3
-	rotation maths.Vec3
+	rotation maths.Vec3 // Euler angles in degrees
 	scale    maths.Vec3 = maths.Vec3{1, 1, 1}
-	visible  bool       = true
+	visible  bool      = true
+	parent   &Node     = unsafe { nil }
+	children []&Node
 }
 
 pub fn new_node(name string) &Node {
 	return &Node{ name: name }
+}
+
+// add attaches child to this node. Re-adding moves the child.
+pub fn (mut n Node) add(mut child &Node) {
+	if child == n {
+		return
+	}
+	// reject cycles
+	mut ancestor := n.parent
+	for !isnil(ancestor) {
+		if ancestor == child {
+			return
+		}
+		ancestor = ancestor.parent
+	}
+	if !isnil(child.parent) {
+		child.parent.remove(mut child)
+	}
+	child.parent = n
+	n.children << child
+}
+
+// remove detaches child from this node.
+pub fn (mut n Node) remove(mut child &Node) {
+	for i, c in n.children {
+		if c == child {
+			n.children.delete(i)
+			child.parent = unsafe { nil }
+			return
+		}
+	}
+}
+
+// find returns the first descendant with the given name, including self.
+pub fn (n &Node) find(name string) ?&Node {
+	if n.name == name {
+		return n
+	}
+	for child in n.children {
+		if found := child.find(name) {
+			return found
+		}
+	}
+	return none
+}
+
+// traverse calls visit for this node and every descendant in depth-first order.
+pub fn (n &Node) traverse(visit fn (&Node)) {
+	visit(n)
+	for child in n.children {
+		child.traverse(visit)
+	}
+}
+
+// local_transform builds the local transformation matrix (translation + scale;
+// Euler rotation is a TODO to apply a clean R=Rz*Ry*Rx basis).
+pub fn (n &Node) local_transform() maths.Mat4 {
+	mut t := maths.identity()
+	t.m[3] = n.position.x
+	t.m[7] = n.position.y
+	t.m[11] = n.position.z
+	t.m[0] = n.scale.x
+	t.m[5] = n.scale.y
+	t.m[10] = n.scale.z
+	return t
+}
+
+// world_transform returns the accumulated transform matrix.
+pub fn (n &Node) world_transform() maths.Mat4 {
+	mut result := n.local_transform()
+	mut parent := n.parent
+	for !isnil(parent) {
+		result = parent.local_transform().mul(result)
+		parent = parent.parent
+	}
+	return result
+}
+
+// is_visible reports whether this node and all ancestors are visible.
+pub fn (n &Node) is_visible() bool {
+	if !n.visible {
+		return false
+	}
+	mut parent := n.parent
+	for !isnil(parent) {
+		if !parent.visible {
+			return false
+		}
+		parent = parent.parent
+	}
+	return true
 }
 
 pub struct Camera3D {
@@ -28,16 +123,29 @@ pub mut:
 	position maths.Vec3 = maths.Vec3{3.2889, 2.3941, 5.6954}
 	target   maths.Vec3
 	up       maths.Vec3 = maths.Vec3{0, 1, 0}
-	fovy     f32        = 60
-	near     f32        = 0.1
-	far      f32        = 1000.0
+	fovy     f32       = 60
+	near     f32       = 0.1
+	far      f32       = 1000.0
+	ortho_size f32     = 10
+	projection Projection = .perspective
+	yaw      f32 = 30
+	pitch    f32 = 20
+	distance f32 = 7
+}
+
+pub enum Projection {
+	perspective
+	orthographic
 }
 
 pub fn default_camera3d() Camera3D {
 	return Camera3D{}
 }
 
-// forward returns the normalized view direction.
+pub fn new_camera3d(pos maths.Vec3, target maths.Vec3) Camera3D {
+	return Camera3D{ position: pos, target: target }
+}
+
 pub fn (c Camera3D) forward() maths.Vec3 {
 	d := c.target - c.position
 	len := math.sqrtf(d.x * d.x + d.y * d.y + d.z * d.z)
@@ -52,12 +160,17 @@ pub fn (c Camera3D) view_matrix() maths.Mat4 {
 }
 
 pub fn (c Camera3D) proj_matrix(aspect f32) maths.Mat4 {
+	if c.projection == .orthographic {
+		h := c.ortho_size
+		w := h * aspect
+		return maths.ortho(-w, w, -h, h, c.near, c.far)
+	}
 	return maths.perspective(c.fovy, aspect, c.near, c.far)
 }
 
 pub struct Light {
 pub mut:
-	direction maths.Vec3 = maths.Vec3{0, -1, 0}
+	direction maths.Vec3  = maths.Vec3{0, -1, 0}
 	color     core.Color = core.white
 	intensity f32        = 1
 }
@@ -66,9 +179,7 @@ pub struct Model {
 pub mut:
 	mesh     &mesh.Mesh = unsafe { nil }
 	material material.Material
-	pos      maths.Vec3
-	rotation maths.Vec3
-	scale    maths.Vec3 = maths.Vec3{1, 1, 1}
+	node     &Node      = unsafe { nil }
 }
 
 pub struct Scene {
@@ -81,4 +192,74 @@ pub mut:
 
 pub fn new_scene() Scene {
 	return Scene{ root: new_node('root') }
+}
+
+pub fn (mut s Scene) add_model(m Model) &Node {
+	mut n := new_node('model')
+	n.parent = s.root
+	s.root.children << n
+	s.models << m
+	return n
+}
+
+// System is one composable addon with optional lifecycle hooks (from gg-3d).
+pub struct System {
+pub:
+	name    string
+	init    fn (mut App)      = noop
+	frame   fn (mut App, f32) = frame_noop
+	cleanup fn (mut App)      = noop
+}
+
+fn noop(mut a App) {
+	_ = a
+}
+
+fn frame_noop(mut a App, dt f32) {
+	_ = a
+	_ = dt
+}
+
+// App runs a list of systems in registration order.
+pub struct App {
+pub mut:
+	systems []System
+	running bool
+	elapsed f32
+}
+
+pub fn new_app() App {
+	return App{}
+}
+
+pub fn (mut a App) add(system System) int {
+	a.systems << system
+	return a.systems.len - 1
+}
+
+pub fn (mut a App) start() {
+	for s in a.systems {
+		s.init(mut a)
+	}
+	a.running = true
+}
+
+pub fn (mut a App) update(dt f32) {
+	if !a.running {
+		return
+	}
+	a.elapsed += dt
+	for s in a.systems {
+		s.frame(mut a, dt)
+	}
+}
+
+pub fn (mut a App) stop() {
+	if !a.running {
+		return
+	}
+	for i := a.systems.len - 1; i >= 0; i-- {
+		a.systems[i].cleanup(mut a)
+	}
+	a.running = false
 }
