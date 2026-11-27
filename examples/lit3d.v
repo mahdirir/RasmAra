@@ -12,9 +12,9 @@ import sokol.sapp
 
 struct App {
 mut:
-	scene scene.Scene
+	scene       scene.Scene
 	pass_action gfx.PassAction
-	frame int
+	frame       int
 }
 
 fn init(user_data voidptr) {
@@ -25,11 +25,11 @@ fn init(user_data voidptr) {
 	app.scene = scene.new_scene()
 	// add a cube model
 	mut n := scene.new_node('cube')
-	mut m := mesh.gen_mesh_cube(maths.Vec3{ 1.5, 1.5, 1.5 })
+	mut m := mesh.gen_mesh_cube(maths.Vec3{1.5, 1.5, 1.5})
 	app.scene.root.add(mut n)
 	app.scene.models << scene.Model{ mesh: &m, node: n }
-	app.scene.lights << scene.Light{ direction: maths.Vec3{ -0.5, -1, -1 } }
-	app.scene.camera = scene.new_camera3d(maths.Vec3{ 0, 2, 5 }, maths.Vec3{ 0, 0, 0 })
+	app.scene.lights << scene.Light{ direction: maths.Vec3{-0.5, -1, -1} }
+	app.scene.camera = scene.new_camera3d(maths.Vec3{0, 2, 5}, maths.Vec3{0, 0, 0})
 }
 
 fn frame(user_data voidptr) {
@@ -38,13 +38,13 @@ fn frame(user_data voidptr) {
 	// rotate cube
 	if !isnil(app.scene.models[0].node) {
 		mut node := app.scene.models[0].node
-		node.rotation = maths.Vec3{ 0, f32(app.frame) * 0.5, 0 }
+		node.rotation = maths.Vec3{0, f32(app.frame) * 0.5, 0}
 	}
 	w := sapp.width()
 	h := sapp.height()
 	pass := sapp.create_default_pass(app.pass_action)
 	gfx.begin_pass(&pass)
-	render.render_scene_lit(&app.scene, f32(w) / f32(h), true)
+	render.render_scene_pbr(&app.scene, f32(w) / f32(h), true)
 	gfx.end_pass()
 	gfx.commit()
 }
