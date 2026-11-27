@@ -19,10 +19,10 @@ pub fn new_shader_cache(path string) !ShaderCache {
 	source := os.read_file(path) or { return error('shader cache: cannot read: ${err}') }
 	mod := os.file_last_mod_unix(path)
 	return ShaderCache{
-		path: path
+		path:     path
 		last_mod: mod
-		source: source
-		wgsl: transpile(source)
+		source:   source
+		wgsl:     transpile(source)
 	}
 }
 

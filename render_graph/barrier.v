@@ -31,9 +31,9 @@ pub fn (g &RenderGraph) compute_barriers() []Barrier {
 			prev := state[r] or { ResourceState.uninitialized }
 			if prev != .written && prev != .read {
 				barriers << Barrier{
-					resource: r
+					resource:   r
 					from_state: prev
-					to_state: .read
+					to_state:   .read
 					pass_index: pi
 				}
 			}
@@ -43,9 +43,9 @@ pub fn (g &RenderGraph) compute_barriers() []Barrier {
 		for r in p.writes {
 			prev := state[r] or { ResourceState.uninitialized }
 			barriers << Barrier{
-				resource: r
+				resource:   r
 				from_state: prev
-				to_state: .written
+				to_state:   .written
 				pass_index: pi
 			}
 			state[r] = .written
