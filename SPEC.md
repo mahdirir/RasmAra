@@ -1,37 +1,360 @@
 # SPEC.md - RasmAra detailed specification
 
-See the plan discussion for the full API. Summary of key contracts:
+Companion to GOAL.md, ROADMAP.md, API.md. This is the contract; implementation follows it.
 
-## Level B (mid-level)
-- Handles are opaque u64 with generation bits; stale handle -> validation error.
-- Backend interface: create_device, create_buffer/texture/sampler/shader_module,
-  create_render_pipeline/compute_pipeline, begin_command_buffer, create_fence/semaphore.
-- Bindless by default: textures/buffers addressed by index into a global heap.
-- Shader source: one language (Slang primary; RasmShader RS as V-flavored front-end).
-- Render graph: declare passes + resources; library inserts barriers, layouts, aliasing, async compute.
-- Memory: TLSF/buddy allocator + per-frame transient pool.
-- Sync: timeline semaphores, fences; barriers hidden behind render graph.
-- Validation on by default in debug: lifetime, sync, handle staleness, binding checks.
-- GPU markers, shader printf, RenderDoc-friendly names.
+## 0. Reuse inventory
 
-## Level C (high-level)
-- Window + events + InputState.
-- Draw2D immediate API: rect, circle, line, triangle, texture, text, transforms, scissor, blend.
-- Scene: Node (tree), Camera3D, Mesh, Material (PBR), Light, Model, Scene, Renderer (forward).
-- Mesh generators: cube, plane, sphere, cylinder (ported from gg-3d).
-- Assets: image, texture, mesh (glTF via cgltf), font (via harfara), shader.
-- Text: TextRenderer over harfara (shape/layout/raster -> GPU atlas). RTL/bidi/complex scripts supported.
+| Need | Source | Notes |
+|---|---|---|
+| Vec2/3/4 | vlib/math.vec (generic) | alias/expose; don't reinvent |
+| Mat4 | vlib/gg/m4 (adapt) | add Quat + transforms |
+| Camera3D, Mesh3D, Material3D, Model3D, Light3D | gg-3d/vlib/gg | port, not rewrite |
+| scene.Node, scene.App/System | gg-3d/vlib/gg/scene | port; upgrade transforms to matrices |
+| Mesh generators (cube/plane/sphere/cylinder) | gg-3d | port |
+| Text shaping/raster/layout | harfara | adapter in rasmara.text; pin version |
+| Image loading | vlib/image + vlib/stbi | reuse |
+| Legacy fonts | vlib/fontstash | fallback path |
+| Vulkan bindings + device/buffer patterns | vsl/vulkan | extend for graphics in P6 |
+| C interop patterns | v-browser-gfx, vsl | reference |
+| Windowing (P1) | sokol (bundled) | replace gradually |
+| Audio (P5) | miniaudio (to be bundled) | single-header |
+| Model loading (P3) | cgltf (to be bundled) | glTF 2.0 |
+| Shaders | Slang (bundled prebuilt) | primary; RS transpiler on top |
 
-## Shader language (RasmShader / RS)
-- V-flavored, statically typed, V syntax (fn/struct/let/mut/match).
-- Types: f32/f64/i32/u32/bool, vecN<T>, matNxM<T>, array<T,N>, struct, enum, texture2d<T>, sampler.
-- Attributes: @vertex/@fragment/@compute, @builtin, @location, @group, @binding.
-- No pointers in Tier 1 (bounds-checked arrays); Tier 2 = raw Slang.
-- Compilation: RS (V front-end) -> Slang source -> Slang compiler -> SPIR-V/DXIL/MSL/WGSL; reflection -> binding metadata.
-- Hot reload in debug builds.
+## 1. Module layout and dependency direction
 
-## Backends
-P1 sokol, P4 wgpu-native (web), P6 native Vulkan, P7 native Metal + DX12.
+Modules (one directory = one submodule, V convention `module <shortname>`):
 
-## Platform matrix
-Windows (DX12/Vulkan/wgpu/sokol), Linux (X11+Wayland), macOS (Metal), Web (WebGPU).
+rasmara, rasmara.math, rasmara.core, rasmara.backend, rasmara.window, rasmara.input,
+rasmara.draw2d, rasmara.text, rasmara.mesh, rasmara.material, rasmara.scene,
+rasmara.asset, rasmara.audio, rasmara.ui, rasmara.debug, rasmara.shader.
+
+Dependency direction (no cycles):
+core <- math <- backend <- {window, input, draw2d, ...}
+scene <- {mesh, material}; text <- harfara; shader standalone.
+
+Backend sub-backends (sokol/wgpu/vulkan/metal/dx12) are files inside rasmara.backend,
+not nested modules, to follow V's one-level convention.
+
+## 2. Level B - mid-level API
+
+### 2.1 Handles (generation-checked, no use-after-free)
+
+    pub struct Buffer       { pub: id u64 }
+    pub struct Texture      { pub: id u64 }
+    pub struct Sampler      { pub: id u64 }
+    pub struct ShaderModule { pub: id u64 }
+    pub struct Pipeline     { pub: id u64 }
+    pub struct RenderPass    { pub: id u64 }
+    pub struct Fence        { pub: id u64 }
+    pub struct Semaphore    { pub: id u64 }
+
+Stale handle -> validation error, not crash.
+
+### 2.2 Device
+
+    pub enum BackendKind { auto, sokol, wgpu, vulkan, metal, dx12 }
+
+    pub struct DeviceConfig {
+    pub:
+        backend       BackendKind = .auto
+        validation    bool        = true
+        debug_markers bool        = true
+        max_frames_in_flight int = 2
+    }
+
+    pub fn new_device(cfg DeviceConfig) !Device
+    pub fn (d &Device) create_swapchain(surface Surface, cfg SwapchainConfig) !Swapchain
+    pub fn (d &Device) create_buffer(desc BufferDesc) !Buffer
+    pub fn (d &Device) create_texture(desc TextureDesc) !Texture
+    pub fn (d &Device) create_sampler(desc SamplerDesc) !Sampler
+    pub fn (d &Device) create_shader_module(src ShaderSource) !ShaderModule
+    pub fn (d &Device) create_render_pipeline(desc RenderPipelineDesc) !Pipeline
+    pub fn (d &Device) create_compute_pipeline(desc ComputePipelineDesc) !Pipeline
+    pub fn (d &Device) begin_command_buffer() CommandBuffer
+    pub fn (d &Device) create_fence() Fence
+    pub fn (d &Device) create_semaphore() Semaphore
+    pub fn (d &Device) create_timeline_semaphore() TimelineSemaphore
+    pub fn (d &Device) wait_idle()
+    pub fn (d &Device) release()
+
+Desc structs have sensible defaults (V struct defaults). ShaderSource = {path, source, lang}
+where lang = .rasm | .slang | .wgsl | .glsl.
+
+### 2.3 Bindless (default model)
+
+    pub fn (d &Device) bindless_heap() BindlessHeap
+    pub fn (h BindlessHeap) register_texture(t Texture) u32
+    pub fn (h BindlessHeap) register_buffer(b Buffer) u32
+    pub fn (h BindlessHeap) unregister(index u32)
+
+Pipelines take bindless indices, not descriptor sets.
+
+### 2.4 Command buffer
+
+    pub fn (cb CommandBuffer) begin_render_pass(desc RenderPassDesc)
+    pub fn (cb CommandBuffer) set_pipeline(p Pipeline)
+    pub fn (cb CommandBuffer) set_vertex_buffer(slot int, b Buffer, offset u64)
+    pub fn (cb CommandBuffer) set_index_buffer(b Buffer, format IndexFormat)
+    pub fn (cb CommandBuffer) set_push_constants(data []u8, stages ShaderStageFlags)
+    pub fn (cb CommandBuffer) draw(vertex_count int, instance_count int, first_vertex int, first_instance int)
+    pub fn (cb CommandBuffer) draw_indexed(index_count int, instance_count int, first_index int, vertex_offset int, first_instance int)
+    pub fn (cb CommandBuffer) draw_indirect(buf Buffer, offset u64, draw_count int, stride int)
+    pub fn (cb CommandBuffer) dispatch(x int, y int, z int)
+    pub fn (cb CommandBuffer) dispatch_indirect(buf Buffer, offset u64)
+    pub fn (cb CommandBuffer) copy_buffer(src Buffer, dst Buffer, regions []BufferCopyRegion)
+    pub fn (cb CommandBuffer) copy_texture(src Texture, dst Texture, regions []TextureCopyRegion)
+    pub fn (cb CommandBuffer) blit_texture(src Texture, dst Texture, filter Filter)
+    pub fn (cb CommandBuffer) end_render_pass()
+    pub fn (cb CommandBuffer) begin_compute_pass()
+    pub fn (cb CommandBuffer) end_compute_pass()
+    pub fn (cb CommandBuffer) end()
+    pub fn (d &Device) submit(cb CommandBuffer, wait []Semaphore, signal []Semaphore, fence ?Fence)
+
+### 2.5 Sync
+
+    pub struct TimelineSemaphore { ... }
+    pub fn (s TimelineSemaphore) signal(value u64)
+    pub fn (s TimelineSemaphore) wait(value u64)
+    pub fn (s TimelineSemaphore) value() u64
+    // Fence: wait(), reset(), status()
+
+Barriers hidden behind render graph; manual barrier escape hatch exists
+(cb.pipeline_barrier(...)) for advanced users.
+
+### 2.6 Render graph
+
+    pub fn new_render_graph() RenderGraph
+    pub fn (g &mut RenderGraph) create_texture(name string, desc TextureDesc) ResourceHandle
+    pub fn (g &mut RenderGraph) create_buffer(name string, desc BufferDesc) ResourceHandle
+    pub fn (g &mut RenderGraph) import_texture(name string, t Texture) ResourceHandle
+    pub fn (g &mut RenderGraph) add_pass(name string, setup fn (mut PassBuilder), execute fn (ctx PassContext))
+    pub fn (g &RenderGraph) execute(device &Device, cmd &mut CommandBuffer)
+    pub fn (g &mut RenderGraph) reset()
+
+    pub fn (pb &mut PassBuilder) read(r ResourceHandle)
+    pub fn (pb &mut PassBuilder) write(r ResourceHandle)
+    pub fn (pb &mut PassBuilder) set_color_target(r ResourceHandle, load LoadOp, store StoreOp)
+    pub fn (pb &mut PassBuilder) set_depth_target(r ResourceHandle, load LoadOp, store StoreOp)
+    pub fn (pb &mut PassBuilder) set_render_area(w int, h int)
+
+    pub fn (pc PassContext) texture(name string) Texture
+    pub fn (pc PassContext) buffer(name string) Buffer
+
+Library computes execution order (topological), barriers (layout transitions,
+memory), memory aliasing of transient resources, async compute overlap where safe.
+
+### 2.7 Memory
+
+    pub fn new_allocator(device &Device, cfg AllocatorConfig) Allocator
+    pub fn (p &mut TransientPool) alloc_buffer(desc BufferDesc) !Buffer
+    pub fn (p &mut TransientPool) alloc_texture(desc TextureDesc) !Texture
+    pub fn (p &mut TransientPool) reset()
+
+Allocator = TLSF/buddy over device memory; TransientPool = per-frame scratch.
+
+### 2.8 Validation & debug
+
+- Compile-time flag -d rasmara_validation (on by default in debug builds).
+- Lifetime tracking: freed resource -> stale handle -> validation error with source location.
+- Sync validation: missing barrier / wrong layout -> error.
+- GPU markers: device.push_marker(name), device.pop_marker().
+- Shader printf + debug names for resources/pipelines.
+- RenderDoc-friendly: named passes, resource names, marker regions.
+
+## 3. Level C - high-level API
+
+### 3.1 Window & input
+
+    pub struct WindowConfig { title, width, height, resizable, vsync, hdr }
+    pub fn new_window(cfg WindowConfig) !Window
+    pub fn (w &Window) poll_events() []Event
+    pub fn (w &Window) should_close() bool
+    pub fn (w &Window) size() (int, int)
+    pub fn (w &Window) framebuffer_size() (int, int)
+    pub fn (w &Window) set_title(s string)
+    pub fn (w &Window) request_close()
+
+    pub struct InputState { ... }
+    pub fn (i &InputState) key_down(k Key) bool
+    pub fn (i &InputState) key_pressed(k Key) bool
+    pub fn (i &InputState) mouse_pos() (f32, f32)
+    pub fn (i &InputState) mouse_button_down(b MouseButton) bool
+    pub fn (i &InputState) scroll_delta() (f32, f32)
+
+Events: EventKey, EventMouse, EventResize, EventClose, EventDrop, EventFocus.
+
+### 3.2 2D immediate draw
+
+    pub fn (d &Draw2D) begin(surface SwapchainImage)
+    pub fn (d &Draw2D) end()
+    pub fn (d &Draw2D) clear(color Color)
+    pub fn (d &Draw2D) rect(x, y, w, h f32, color Color)
+    pub fn (d &Draw2D) rect_lines(x, y, w, h f32, thickness f32, color Color)
+    pub fn (d &Draw2D) circle(cx, cy, r f32, color Color)
+    pub fn (d &Draw2D) line(x1, y1, x2, y2 f32, thickness f32, color Color)
+    pub fn (d &Draw2D) triangle(x1,y1, x2,y2, x3,y3 f32, color Color)
+    pub fn (d &Draw2D) texture(t Texture, x, y, w, h f32, src_rect ?Rect, tint Color)
+    pub fn (d &Draw2D) text(s string, x, y f32, size f32, color Color)
+    pub fn (d &Draw2D) push_transform(m math.Mat4)
+    pub fn (d &Draw2D) pop_transform()
+    pub fn (d &Draw2D) push_scissor(r Rect)
+    pub fn (d &Draw2D) pop_scissor()
+    pub fn (d &Draw2D) push_blend(mode BlendMode)
+    pub fn (d &Draw2D) pop_blend()
+
+### 3.3 Scene (port of gg-3d, upgraded)
+
+    pub struct Camera3D { position, target, up, fovy, near, far, ... }
+    pub fn default_camera3d() Camera3D
+    pub fn (mut c Camera3D) orbit(yaw, pitch, distance f32)
+    pub fn (mut c Camera3D) fly(fwd, side, rise, yaw_delta, pitch_delta f32)
+    pub fn (c Camera3D) view_matrix() Mat4
+    pub fn (c Camera3D) proj_matrix(aspect f32) Mat4
+
+    pub struct Mesh { vertices, normals, uvs, indices, gpu Buffer, ... }
+    pub fn gen_mesh_cube(size Vec3) Mesh
+    pub fn gen_mesh_plane(width, depth f32, segments int) Mesh
+    pub fn gen_mesh_sphere(radius f32, rings, slices int) Mesh
+    pub fn gen_mesh_cylinder(start, end Vec3, radius f32, slices int) Mesh
+
+    pub struct Material { albedo, albedo_tex, normal_tex, roughness, metallic, emissive, shader }
+    pub struct Light { direction, color, intensity }
+    pub struct Model { mesh &Mesh; material Material; transform Transform }
+
+    pub struct Node { name, position, rotation, scale, visible, children }
+    pub fn new_node(name string) &Node
+    pub fn (mut n Node) add(mut child &Node)
+    pub fn (n &Node) world_transform() Mat4
+    pub fn (n &Node) traverse(visit fn (&Node))
+
+    pub struct Scene { root &Node; camera Camera3D; lights []Light; models []Model }
+    pub fn new_scene() Scene
+    pub fn (s &mut Scene) add_model(m Model) &Node
+    pub fn (s &Scene) render(pass RenderPass, renderer &Renderer)
+
+### 3.4 Renderer
+
+    pub fn new_renderer(device &Device, cfg RendererConfig) !Renderer
+    pub fn (r &Renderer) render_scene(scene &Scene, camera &Camera3D, target RenderTarget)
+    pub fn (r &Renderer) set_shadow_quality(q ShadowQuality)
+
+Forward renderer in P3; deferred + RT in P6.
+
+### 3.5 Assets
+
+    pub fn load_image(path string) !Image
+    pub fn load_texture(device &Device, path string) !Texture
+    pub fn load_mesh(path string) !Mesh          // glTF 2.0 via cgltf
+    pub fn load_font(path string) !harfara.font.Font
+    pub fn load_shader(path string) !ShaderModule
+
+### 3.6 Text (harfara integration)
+
+    pub fn new_text_renderer(device &Device, cfg TextRendererConfig) !TextRenderer
+    pub fn (tr &mut TextRenderer) draw(text string, x, y f32, size f32, color Color, opts TextDrawOpts)
+    pub fn (tr &mut TextRenderer) measure(text string, size f32) (f32, f32)
+    pub fn (tr &mut TextRenderer) shape_paragraph(text string, size f32, max_width f32) []ShapedLine
+
+Internally: harfara.shape for shaping, harfara.layout for line breaking/wrapping,
+harfara.raster for glyph bitmaps, uploaded into a GPU atlas texture.
+RTL/bidi/complex scripts (Persian/Arabic) work out of the box via harfara.
+
+## 4. Shader language - RasmShader (RS)
+
+Decision: don't invent a backend; invent a front-end that lowers to Slang, keeping
+Slang's targets/backends. Slang already targets D3D12, Vulkan, Metal, D3D11,
+OpenGL, CUDA, WebGPU, CPU, and supports modules, generics, interfaces, autodiff.
+
+### Two tiers
+- Tier 1 (default, simple): RasmShader (.rasm) - small, statically typed, V-flavored.
+  Transpiles to Slang (or directly to WGSL for the trivial subset).
+- Tier 2 (advanced): raw Slang (.slang) compiled directly - full power.
+
+### RS design
+- Syntax: V-like (fn, struct, let/mut, match, if/else, for).
+- Types: f32, f64, i32, u32, bool, vec2/3/4<T>, mat2/3/4<T>, array<T,N>,
+  struct, enum, texture2d<T>, sampler.
+- No implicit conversions; explicit casts f32(x).
+- Control: if/else, for (range + while), while, match (exhaustive on enums),
+  return, break, continue.
+- No pointers in Tier 1 (bounds-checked arrays/slices); Tier 2 (Slang) allows pointers.
+- Modules: import, export, pub.
+- Attributes (WGSL-style): @vertex, @fragment, @compute, @builtin, @location,
+  @group, @binding.
+- Capability gating inherited from Slang.
+
+Example:
+
+    struct VertexIn  { position: vec3<f32>; normal: vec3<f32>; uv: vec2<f32> }
+    struct VertexOut { @builtin(position) pos: vec4<f32>; @location(0) n: vec3<f32>; @location(1) uv: vec2<f32> }
+
+    @vertex
+    fn vs_main(in: VertexIn) -> VertexOut {
+        mut out: VertexOut
+        out.pos = vec4(in.position, 1.0)
+        out.n = in.normal
+        out.uv = in.uv
+        return out
+    }
+
+    @fragment
+    fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+        return vec4(in.n * 0.5 + 0.5, 1.0)
+    }
+
+### Compilation pipeline
+1. RS front-end (V): lex + parse .rasm -> AST.
+2. Lowering: RS AST -> Slang source (or WGSL for trivial subset).
+3. Slang compiler (bundled) -> SPIR-V / DXIL / MSL / WGSL.
+4. Reflection extraction -> binding metadata (V structs + binding indices) fed to CPU side.
+5. Hot reload in debug builds (file watcher -> recompile -> swap pipeline).
+
+### Effort
+- Slang binding + reflection: ~1 month.
+- RS lexer/parser/transpiler: ~2-3 months.
+- Hot reload + tooling: ~1 month.
+
+## 5. Backends (phased)
+
+| Phase | Backend | Unlocks |
+|---|---|---|
+| P1 | sokol (gfx + sapp) wrapped behind Backend | all platforms day one; replaces gg ergonomically |
+| P4 | wgpu-native | modern safety, bindless roadmap, web target, RT later |
+| P6 | Native Vulkan (extend vsl/vulkan) | max perf, mesh shaders, RT, work graphs |
+| P7 | Native Metal, DX12 | full native parity |
+
+Backend selected at runtime (DeviceConfig.backend = .auto picks best available, or explicit).
+Windowing follows same phasing (sokol app -> native).
+
+## 6. Sync, memory, validation
+
+- Sync: timeline semaphores exposed simply; fences for CPU wait; barriers hidden behind
+  render graph; manual escape hatch for advanced users. No implicit global sync.
+- Memory: TLSF/buddy allocator over device memory; transient (frame-scratch) pool with
+  per-frame reset; explicit raw-memory mode.
+- Validation: on by default in debug - lifetime tracking, sync validation, handle
+  staleness, shader binding checks. Readable errors with source locations. GPU markers
+  + shader printf. RenderDoc-friendly (named passes/resources).
+
+## 7. Platform & build matrix
+
+- Windows: DX12 (P6) / Vulkan / wgpu / sokol; MinGW + MSVC.
+- Linux: Vulkan + Wayland/X11.
+- macOS: Metal (Vulkan via MoltenVK fallback).
+- Web: WebGPU (P4).
+- Build flags: -d rasmara_backend_sokol, -d rasmara_backend_wgpu, -d rasmara_validation,
+  -d rasmara_debug.
+- CI: compile examples on all platforms; headless smoke test (software/offscreen) for PR gating.
+
+## 8. Risk register
+
+1. Scope explosion (biggest). Mitigation: ship P0-P2 as "better gg"; rest additive.
+2. Backend abstraction leaking. Mitigation: conformance suite per backend; non-uniform
+   features are backend-specific, not core.
+3. V language limits (interfaces, generics, async). Mitigation: design around V; use
+   callbacks where needed (as gg does); compile-test early.
+4. RS compiler scope. Mitigation: P1 uses Slang directly; RS transpiler is P4+ and optional.
+5. Native backends (Metal/DX12 COM interop). Mitigation: defer; wgpu covers 95%.
+6. harfara versioning. Mitigation: pin version in v.mod; adapter layer in rasmara.text.
+7. Maintenance. Mitigation: keep backend count low (sokol + wgpu); native experimental.
