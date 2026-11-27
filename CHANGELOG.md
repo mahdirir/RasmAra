@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.0.14] - 2026-11-28
+
+### Added
+- PBR texture maps: albedo, metallic, roughness, normal sampling in pbr.glsl
+  (separate texture2D + sampler per sokol-shdc), material texture-slot binding
+  (0 = built-in default: white / flat-normal), material.ao/emissive wired.
+- Combined shadowed PBR: render_scene_pbr_with_shadow samples a directional
+  shadow map (3x3 PCF, light 0 casts shadows); examples/shadow3d.v.
+- Depth-only pipeline fix: `colors[0].pixel_format = .none` - without it the
+  D3D11 backend crashed (0xC0000005) on sg_apply_pipeline.
+- Prefixed shadow shader header (`sokol-shdc -m shadow`, tools/shadow_shader.v)
+  so shadow_depth.h and pbr.h can share one C translation unit; guarded by
+  tests/shader_prefix_test.v (plain `v shader` regenerates it unprefixed).
+- tools/verify_vulkan.v + examples/vulkan_offscreen.c: native Vulkan
+  render-pass + pipeline + draw + readback + pixel assert (PASS on this host).
+- tools/verify_wgpu.v + examples/wgpu_native_probe.c: wgpu-native v29.0.1.1
+  instance + adapter (GTX 1650) + device (PASS on this host).
+- tools/verify_shader_targets.v: all .glsl x 6 dialects incl. wgsl and
+  glsl300es (18 PASS).
+
 ## [0.0.13] - 2026-11-27
 
 ### Added
