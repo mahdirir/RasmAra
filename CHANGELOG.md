@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.12] - 2026-11-27
+
+### Added
+- Forward Phong lit renderer (custom sokol shader via  shader), ender_scene_lit.
+- examples/lit3d.v.
+
+
 ## [0.0.11] - 2026-11-27
 
 ### Added
