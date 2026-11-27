@@ -1,11 +1,17 @@
 # Changelog
 
+## [0.0.11] - 2026-11-27
+
+### Added
+- Native Vulkan backend scaffold (P6) implementing Backend interface.
+- Shader hot-reload cache (re-transpile on file change) + test.
+
 ## [0.0.10] - 2026-11-27
 
 ### Added
 - Pure-V glTF 2.0 (.glb) loader + test fixture.
-- scene.Node full tree (add/remove/find/traverse, world_transform), orthographic camera, App/System.
-- examples/demo.v kitchen-sink.
+- scene.Node full tree, orthographic camera, App/System.
+- examples/demo.v.
 
 ## [0.0.9] - 2026-11-27
 
