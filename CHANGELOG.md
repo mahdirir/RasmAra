@@ -1,15 +1,20 @@
 # Changelog
 
+## [0.0.7] - 2026-11-27
+
+### Added
+- rasmara.render_graph: frame-graph API (create_texture/buffer, add_pass, execute, reset) + test.
+- rasmara.asset: load_image (stbi) and load_texture (sokol) + example.
+
 ## [0.0.6] - 2026-11-27
 
 ### Added
-- rasmara.ui: immediate-mode (label, button, checkbox, slider, separator) and retained mode (Widget, Button, Label, Container).
-- examples/ui_demo.v.
+- rasmara.ui: immediate + retained mode + example.
 
 ## [0.0.5] - 2026-11-27
 
 ### Added
-- rasmara.audio: AudioDevice wrapping sokol.audio.
+- rasmara.audio: AudioDevice.
 
 ## [0.0.4] - 2026-11-27
 
