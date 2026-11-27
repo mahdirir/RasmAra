@@ -1,20 +1,25 @@
 # Changelog
 
+## [0.0.8] - 2026-11-27
+
+### Added
+- rasmara.shader: RasmShader (RS) lexer + transpiler (mut->var) to WGSL, with tests.
+- rasmara.debug: GPU push/pop markers.
+
 ## [0.0.7] - 2026-11-27
 
 ### Added
-- rasmara.render_graph: frame-graph API (create_texture/buffer, add_pass, execute, reset) + test.
-- rasmara.asset: load_image (stbi) and load_texture (sokol) + example.
+- rasmara.render_graph, rasmara.asset.
 
 ## [0.0.6] - 2026-11-27
 
 ### Added
-- rasmara.ui: immediate + retained mode + example.
+- rasmara.ui.
 
 ## [0.0.5] - 2026-11-27
 
 ### Added
-- rasmara.audio: AudioDevice.
+- rasmara.audio.
 
 ## [0.0.4] - 2026-11-27
 

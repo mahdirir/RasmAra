@@ -1,7 +1,9 @@
 module main
+
 import rasmara.debug
 import sokol.gfx
 import sokol.sapp
+
 fn main() {
 	desc := sapp.create_desc()
 	gfx.setup(&desc)
