@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.0.2] - 2026-11-27
+
+### Added
+- core.Handle / HandleTable[T] (generation-checked handles) with tests.
+- backend.Backend interface, Device, resource descs, SokolBackend (P1 stub) with tests.
+
 ## [0.0.1] - 2026-11-27
 
 ### Added
