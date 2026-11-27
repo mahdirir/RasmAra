@@ -9,6 +9,7 @@ import sokol.gfx
 import rasmara.mesh
 import rasmara.maths
 import rasmara.scene
+import rasmara.shadows
 
 #include "@VMODROOT/shader/glsl/pbr.h"
 
@@ -17,8 +18,9 @@ fn C.pbr_shader_desc(gfx.Backend) &gfx.ShaderDesc
 @[typedef]
 pub struct C.vs_params_t {
 pub mut:
-	mvp   [16]f32
-	model [16]f32
+	mvp       [16]f32
+	model     [16]f32
+	light_mvp [16]f32
 }
 
 @[typedef]
@@ -41,6 +43,17 @@ const max_lights = 4
 
 // render_scene_pbr renders a scene with PBR. (call inside a gfx pass)
 pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
+	pbr_pass(s, aspect, ready, gfx.Image{}, maths.identity(), false)
+}
+
+// render_scene_pbr_with_shadow renders a PBR pass sampling the directional
+// shadow map produced by rasmara.shadows. Call it inside the main render pass
+// (run shadows.render_shadow_map before begin_pass: it owns its own pass).
+pub fn render_scene_pbr_with_shadow(sm &shadows.ShadowMap, s &scene.Scene, aspect f32, ready bool) {
+	pbr_pass(s, aspect, ready, sm.target, sm.light_space, true)
+}
+
+fn pbr_pass(s &scene.Scene, aspect f32, ready bool, shadow_img gfx.Image, light_mvp maths.Mat4, use_shadow bool) {
 	if !ready {
 		return
 	}
@@ -90,20 +103,21 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		unsafe { vmemset(&bind, 0, int(sizeof(bind))) }
 		bind.vertex_buffers[0] = vbuf
 		bind.index_buffer = ibuf
-		// texture slots: 0=albedo, 1=metal, 2=rough, 3=normal (see pbr.h)
-		bind.fs.images[0] = white_img
+		// texture slots: 0=shadow, 1=albedo, 2=metal, 3=rough, 4=normal (pbr.h)
+		bind.fs.images[0] = if use_shadow { shadow_img } else { white_img }
 		bind.fs.images[1] = white_img
 		bind.fs.images[2] = white_img
-		bind.fs.images[3] = flat_img
-		bind.fs.samplers[0] = pbr_smp
-		bind.fs.samplers[1] = pbr_smp
-		bind.fs.samplers[2] = pbr_smp
-		bind.fs.samplers[3] = pbr_smp
+		bind.fs.images[3] = white_img
+		bind.fs.images[4] = flat_img
+		for i in 0 .. 5 {
+			bind.fs.samplers[i] = pbr_smp
+		}
 
 		// vs_params
 		mut vs := C.vs_params_t{}
 		copy16(mut vs.mvp, mvp)
 		copy16(mut vs.model, model_m)
+		copy16(mut vs.light_mvp, light_mvp)
 		gfx.apply_uniforms(.vs, 0, gfx.Range{ ptr: &vs, size: uint(sizeof(vs)) })
 
 		// fs_params
@@ -114,16 +128,16 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		mat := m.material
 		// material texture slots store sokol image ids (0 = default texture)
 		if mat.albedo_tex != 0 {
-			bind.fs.images[0] = gfx.Image{ id: u32(mat.albedo_tex) }
+			bind.fs.images[1] = gfx.Image{ id: u32(mat.albedo_tex) }
 		}
 		if mat.metallic_tex != 0 {
-			bind.fs.images[1] = gfx.Image{ id: u32(mat.metallic_tex) }
+			bind.fs.images[2] = gfx.Image{ id: u32(mat.metallic_tex) }
 		}
 		if mat.roughness_tex != 0 {
-			bind.fs.images[2] = gfx.Image{ id: u32(mat.roughness_tex) }
+			bind.fs.images[3] = gfx.Image{ id: u32(mat.roughness_tex) }
 		}
 		if mat.normal_tex != 0 {
-			bind.fs.images[3] = gfx.Image{ id: u32(mat.normal_tex) }
+			bind.fs.images[4] = gfx.Image{ id: u32(mat.normal_tex) }
 		}
 		fs.base_color[0] = f32(mat.albedo.r) / 255.0
 		fs.base_color[1] = f32(mat.albedo.g) / 255.0
@@ -132,6 +146,7 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 		fs.material[0] = mat.metallic
 		fs.material[1] = mat.roughness
 		fs.material[2] = mat.ao
+		fs.material[3] = if use_shadow { f32(1) } else { f32(0) } // shadow map on/off
 		fs.ambient[0] = 0.03
 		fs.ambient[1] = 0.03
 		fs.ambient[2] = 0.03

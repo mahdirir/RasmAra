@@ -76,6 +76,8 @@ pub fn render_shadow_map(mut sm ShadowMap, s &scene.Scene, light_index int, read
 	pd.depth.write_enabled = true
 	pd.depth.compare = .less_equal
 	pd.depth.pixel_format = .depth
+	// depth-only pass: no color attachments, so the pipeline must not expect one
+	pd.colors[0].pixel_format = .none
 	pd.label = c'shadow-depth'
 	pipeline := gfx.make_pipeline(&pd)
 
