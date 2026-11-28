@@ -24,6 +24,7 @@ pub:
 	name string = 'wgpu'
 }
 
+// name returns this backend's name.
 pub fn (w WgpuBackend) name() string {
 	return w.name
 }
@@ -46,40 +47,48 @@ pub fn (w WgpuBackend) create_device(cfg DeviceConfig) !Device {
 	return d
 }
 
+// create_buffer allocates a buffer handle in the device table.
 pub fn (w WgpuBackend) create_buffer(mut d Device, desc BufferDesc) !Buffer {
 	_ = desc
 	return Buffer{ id: d.buffers.alloc(Buffer{}) }
 }
 
+// create_texture allocates a texture handle in the given table/graph.
 pub fn (w WgpuBackend) create_texture(mut d Device, desc TextureDesc) !Texture {
 	_ = desc
 	return Texture{ id: d.textures.alloc(Texture{}) }
 }
 
+// create_sampler allocates a sampler handle in the device table.
 pub fn (w WgpuBackend) create_sampler(mut d Device, desc SamplerDesc) !Sampler {
 	_ = desc
 	return Sampler{ id: d.samplers.alloc(Sampler{}) }
 }
 
+// create_shader_module allocates a shader module handle in the device table.
 pub fn (w WgpuBackend) create_shader_module(mut d Device, src ShaderSource) !ShaderModule {
 	_ = src
 	return ShaderModule{ id: d.shaders.alloc(ShaderModule{}) }
 }
 
+// create_render_pipeline allocates a render pipeline handle in the device table.
 pub fn (w WgpuBackend) create_render_pipeline(mut d Device, desc RenderPipelineDesc) !Pipeline {
 	_ = desc
 	return Pipeline{ id: d.pipelines.alloc(Pipeline{}) }
 }
 
+// create_compute_pipeline allocates a compute pipeline handle in the device table.
 pub fn (w WgpuBackend) create_compute_pipeline(mut d Device, desc ComputePipelineDesc) !Pipeline {
 	_ = desc
 	return Pipeline{ id: d.pipelines.alloc(Pipeline{}) }
 }
 
+// create_fence allocates a fence handle in the device table.
 pub fn (w WgpuBackend) create_fence(mut d Device) !Fence {
 	return Fence{ id: d.fences.alloc(Fence{}) }
 }
 
+// create_semaphore allocates a semaphore handle in the device table.
 pub fn (w WgpuBackend) create_semaphore(mut d Device) !Semaphore {
 	return Semaphore{ id: d.semaphores.alloc(Semaphore{}) }
 }
@@ -91,6 +100,7 @@ pub fn (w WgpuBackend) shutdown() {
 	}
 }
 
+// new_wgpu_backend returns the wgpu-native backend implementation.
 pub fn new_wgpu_backend() WgpuBackend {
 	return WgpuBackend{}
 }

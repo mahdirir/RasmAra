@@ -23,6 +23,7 @@ pub mut:
 	children []&Node
 }
 
+// new_node creates a named scene node.
 pub fn new_node(name string) &Node {
 	return &Node{ name: name }
 }
@@ -183,14 +184,17 @@ pub enum Projection {
 	orthographic
 }
 
+// default_camera3d returns a camera with default 3D settings.
 pub fn default_camera3d() Camera3D {
 	return Camera3D{}
 }
 
+// new_camera3d creates a camera looking from pos toward target.
 pub fn new_camera3d(pos maths.Vec3, target maths.Vec3) Camera3D {
 	return Camera3D{ position: pos, target: target }
 }
 
+// forward returns the normalized camera forward direction.
 pub fn (c Camera3D) forward() maths.Vec3 {
 	d := c.target - c.position
 	len := math.sqrtf(d.x * d.x + d.y * d.y + d.z * d.z)
@@ -200,6 +204,7 @@ pub fn (c Camera3D) forward() maths.Vec3 {
 	return d.scale(1.0 / len)
 }
 
+// view_matrix computes the camera view matrix.
 pub fn (c Camera3D) view_matrix() maths.Mat4 {
 	return maths.look_at(c.position, c.target, c.up)
 }
@@ -230,6 +235,7 @@ pub fn (mut c Camera3D) orbit_by(dx f32, dy f32, zoom f32) {
 	c.orbit(c.yaw, c.pitch, c.distance)
 }
 
+// proj_matrix computes the camera projection matrix for the given aspect.
 pub fn (c Camera3D) proj_matrix(aspect f32) maths.Mat4 {
 	if c.projection == .orthographic {
 		h := c.ortho_size
@@ -261,10 +267,12 @@ pub mut:
 	models []Model
 }
 
+// new_scene creates an empty scene.
 pub fn new_scene() Scene {
 	return Scene{ root: new_node('root') }
 }
 
+// add_model adds a model to the scene and returns its node.
 pub fn (mut s Scene) add_model(m Model) &Node {
 	mut n := new_node('model')
 	n.parent = s.root
@@ -299,15 +307,18 @@ pub mut:
 	elapsed f32
 }
 
+// new_app creates an empty app with no systems.
 pub fn new_app() App {
 	return App{}
 }
 
+// add registers a system with the app and returns its index.
 pub fn (mut a App) add(system System) int {
 	a.systems << system
 	return a.systems.len - 1
 }
 
+// start starts all registered systems.
 pub fn (mut a App) start() {
 	for s in a.systems {
 		s.init(mut a)
@@ -315,6 +326,7 @@ pub fn (mut a App) start() {
 	a.running = true
 }
 
+// update updates all registered systems for this frame.
 pub fn (mut a App) update(dt f32) {
 	if !a.running {
 		return
@@ -325,6 +337,7 @@ pub fn (mut a App) update(dt f32) {
 	}
 }
 
+// stop stops all registered systems.
 pub fn (mut a App) stop() {
 	if !a.running {
 		return

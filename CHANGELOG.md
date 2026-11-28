@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.25] - 2026-11-28
+
+### Changed
+- `v vet .` is now completely clean: documented every public function in
+  audio, backend, debug, input, maths, render_graph, scene, UI and the root
+  API (76 doc lines, no behaviour changes).
+
 ## [0.0.24] - 2026-11-28
 
 ### Changed

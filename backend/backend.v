@@ -181,6 +181,7 @@ pub mut:
 	semaphores   core.HandleTable[Semaphore]
 }
 
+// new_device creates a device with the given configuration.
 pub fn new_device(cfg DeviceConfig) !Device {
 	// Phase 0: returns a device with empty tables; real backend wiring in P1.
 	return Device{
@@ -211,62 +212,73 @@ pub:
 	kind BackendKind = .sokol
 }
 
+// name returns this backend's name.
 pub fn (s SokolBackend) name() string {
 	return 'sokol'
 }
 
+// create_device creates a device configured by cfg.
 pub fn (s SokolBackend) create_device(cfg DeviceConfig) !Device {
 	mut d := new_device(cfg)!
 	d.backend_kind = .sokol
 	return d
 }
 
+// create_buffer allocates a buffer handle in the device table.
 pub fn (s SokolBackend) create_buffer(mut d Device, desc BufferDesc) !Buffer {
 	_ = desc
 	h := d.buffers.alloc(Buffer{ id: 0 })
 	return Buffer{ id: h }
 }
 
+// create_texture allocates a texture handle in the given table/graph.
 pub fn (s SokolBackend) create_texture(mut d Device, desc TextureDesc) !Texture {
 	_ = desc
 	h := d.textures.alloc(Texture{ id: 0 })
 	return Texture{ id: h }
 }
 
+// create_sampler allocates a sampler handle in the device table.
 pub fn (s SokolBackend) create_sampler(mut d Device, desc SamplerDesc) !Sampler {
 	_ = desc
 	h := d.samplers.alloc(Sampler{ id: 0 })
 	return Sampler{ id: h }
 }
 
+// create_shader_module allocates a shader module handle in the device table.
 pub fn (s SokolBackend) create_shader_module(mut d Device, src ShaderSource) !ShaderModule {
 	_ = src
 	h := d.shaders.alloc(ShaderModule{ id: 0 })
 	return ShaderModule{ id: h }
 }
 
+// create_render_pipeline allocates a render pipeline handle in the device table.
 pub fn (s SokolBackend) create_render_pipeline(mut d Device, desc RenderPipelineDesc) !Pipeline {
 	_ = desc
 	h := d.pipelines.alloc(Pipeline{ id: 0 })
 	return Pipeline{ id: h }
 }
 
+// create_compute_pipeline allocates a compute pipeline handle in the device table.
 pub fn (s SokolBackend) create_compute_pipeline(mut d Device, desc ComputePipelineDesc) !Pipeline {
 	_ = desc
 	h := d.pipelines.alloc(Pipeline{ id: 0 })
 	return Pipeline{ id: h }
 }
 
+// create_fence allocates a fence handle in the device table.
 pub fn (s SokolBackend) create_fence(mut d Device) !Fence {
 	h := d.fences.alloc(Fence{ id: 0 })
 	return Fence{ id: h }
 }
 
+// create_semaphore allocates a semaphore handle in the device table.
 pub fn (s SokolBackend) create_semaphore(mut d Device) !Semaphore {
 	h := d.semaphores.alloc(Semaphore{ id: 0 })
 	return Semaphore{ id: h }
 }
 
+// new_sokol_backend returns the default sokol backend implementation.
 pub fn new_sokol_backend() SokolBackend {
 	return SokolBackend{}
 }

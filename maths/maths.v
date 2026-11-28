@@ -38,18 +38,22 @@ pub fn (a Vec3) + (b Vec3) Vec3 {
 	return Vec3{a.x + b.x, a.y + b.y, a.z + b.z}
 }
 
+// - subtracts b from a.
 pub fn (a Vec3) - (b Vec3) Vec3 {
 	return Vec3{a.x - b.x, a.y - b.y, a.z - b.z}
 }
 
+// scale scales the vector by a scalar.
 pub fn (a Vec3) scale(s f32) Vec3 {
 	return Vec3{a.x * s, a.y * s, a.z * s}
 }
 
+// dot returns the dot product with b.
 pub fn (a Vec3) dot(b Vec3) f32 {
 	return a.x * b.x + a.y * b.y + a.z * b.z
 }
 
+// cross returns the cross product with b.
 pub fn (a Vec3) cross(b Vec3) Vec3 {
 	return Vec3{
 		x: a.y * b.z - a.z * b.y
@@ -58,6 +62,7 @@ pub fn (a Vec3) cross(b Vec3) Vec3 {
 	}
 }
 
+// normalized returns a unit-length copy of the vector.
 pub fn (a Vec3) normalized() Vec3 {
 	len := math.sqrtf(a.x * a.x + a.y * a.y + a.z * a.z)
 	if len == 0 {

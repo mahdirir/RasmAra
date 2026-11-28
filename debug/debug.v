@@ -10,6 +10,7 @@ pub fn push_marker(name string) {
 	C.sg_push_debug_group(name.str)
 }
 
+// pop_marker pops the most recent debug marker.
 pub fn pop_marker() {
 	C.sg_pop_debug_group()
 }

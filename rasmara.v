@@ -18,7 +18,7 @@ module rasmara
 import rasmara.backend
 
 // version is the library version string (keep in sync with CHANGELOG.md).
-pub const version = '0.0.24'
+pub const version = '0.0.25'
 
 // backend_name returns the backend selected by the active build flags.
 pub fn backend_name() string {
@@ -37,10 +37,12 @@ pub fn new_sokol_backend() backend.SokolBackend {
 	return backend.new_sokol_backend()
 }
 
+// new_wgpu_backend returns the wgpu-native backend implementation.
 pub fn new_wgpu_backend() backend.WgpuBackend {
 	return backend.new_wgpu_backend()
 }
 
+// new_vulkan_backend returns the native Vulkan backend implementation.
 pub fn new_vulkan_backend() backend.VulkanBackend {
 	return backend.new_vulkan_backend()
 }

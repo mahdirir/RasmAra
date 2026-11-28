@@ -15,6 +15,7 @@ pub mut:
 	initialized   bool
 }
 
+// new_audio_device creates an audio device at the requested sample rate.
 pub fn new_audio_device(sample_rate int, channels int) AudioDevice {
 	saudio.setup(
 		sample_rate:  sample_rate
@@ -34,7 +35,7 @@ pub fn (d &AudioDevice) push(frames []f32, num_frames int) int {
 	return saudio.push(frames.data, num_frames)
 }
 
-// sample_rate returns the device sample rate.
+// get_sample_rate returns the device sample rate.
 pub fn (d &AudioDevice) get_sample_rate() int {
 	return saudio.sample_rate()
 }

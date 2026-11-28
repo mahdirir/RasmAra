@@ -8,6 +8,7 @@ pub struct InputState {
 	// placeholder; real state wired in P2
 }
 
+// new_input_state creates an empty input state.
 pub fn new_input_state() InputState {
 	return InputState{}
 }

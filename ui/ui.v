@@ -32,17 +32,20 @@ pub mut:
 	active_color core.Color = core.Color{90, 100, 120, 255}
 }
 
+// begin starts a UI frame at the given position.
 pub fn (mut u Ui) begin(x f32, y f32) {
 	u.cursor_x = x
 	u.cursor_y = y
 	u.hot_id = 0
 }
 
+// end ends the current UI frame.
 pub fn (mut u Ui) end() {
 	// reset per-frame input
 	u.mouse_clicked = false
 }
 
+// set_input feeds mouse position and click state into the UI.
 pub fn (mut u Ui) set_input(mx f32, my f32, clicked bool) {
 	u.mouse_x = mx
 	u.mouse_y = my
@@ -53,11 +56,13 @@ fn (u &Ui) in_rect(x f32, y f32, w f32, h f32) bool {
 	return u.mouse_x >= x && u.mouse_x <= x + w && u.mouse_y >= y && u.mouse_y <= y + h
 }
 
+// label draws a text label.
 pub fn (mut u Ui) label(text string) {
 	u.draw.rect(u.cursor_x, u.cursor_y, f32(text.len * 8 + 4), 16, core.Color{0, 0, 0, 0})
 	u.cursor_y += 18
 }
 
+// button draws a button and reports whether it was clicked.
 pub fn (mut u Ui) button(text string) bool {
 	w := f32(text.len * 8 + 16)
 	h := f32(24)
@@ -76,6 +81,7 @@ pub fn (mut u Ui) button(text string) bool {
 	return clicked
 }
 
+// checkbox draws a checkbox bound to value.
 pub fn (mut u Ui) checkbox(label string, value &bool) bool {
 	box := f32(16)
 	x := u.cursor_x
@@ -91,6 +97,7 @@ pub fn (mut u Ui) checkbox(label string, value &bool) bool {
 	return hovered && u.mouse_clicked
 }
 
+// slider draws a slider bound to value over the given range.
 pub fn (mut u Ui) slider(label string, value &f32, min_val f32, max_val f32) bool {
 	bar_w := f32(120)
 	bar_h := f32(8)
@@ -121,6 +128,7 @@ pub fn (mut u Ui) slider(label string, value &f32, min_val f32, max_val f32) boo
 	return changed
 }
 
+// separator draws a horizontal separator.
 pub fn (mut u Ui) separator() {
 	u.draw.rect(u.cursor_x, u.cursor_y, 200, 1, core.Color{80, 80, 90, 255})
 	u.cursor_y += u.spacing + 1
@@ -142,6 +150,7 @@ pub mut:
 	on_click fn () = unsafe { nil }
 }
 
+// render draws this widget at its position in the UI.
 pub fn (mut b Button) render(mut u Ui) {
 	u.cursor_x = b.x
 	u.cursor_y = b.y
@@ -159,6 +168,7 @@ pub mut:
 	y    f32
 }
 
+// render draws this widget at its position in the UI.
 pub fn (mut l Label) render(mut u Ui) {
 	u.cursor_x = l.x
 	u.cursor_y = l.y
@@ -172,6 +182,7 @@ pub mut:
 	y        f32
 }
 
+// render draws this widget at its position in the UI.
 pub fn (mut c Container) render(mut u Ui) {
 	u.cursor_x = c.x
 	u.cursor_y = c.y
@@ -180,6 +191,7 @@ pub fn (mut c Container) render(mut u Ui) {
 	}
 }
 
+// add appends a child widget to the container.
 pub fn (mut c Container) add(w Widget) {
 	c.children << w
 }

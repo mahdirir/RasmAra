@@ -20,6 +20,7 @@ pub:
 	name string = 'vulkan'
 }
 
+// name returns this backend's name.
 pub fn (v VulkanBackend) name() string {
 	return v.name
 }
@@ -45,44 +46,53 @@ pub fn (v VulkanBackend) create_device(cfg DeviceConfig) !Device {
 	return d
 }
 
+// create_buffer allocates a buffer handle in the device table.
 pub fn (v VulkanBackend) create_buffer(mut d Device, desc BufferDesc) !Buffer {
 	_ = desc
 	return Buffer{ id: d.buffers.alloc(Buffer{}) }
 }
 
+// create_texture allocates a texture handle in the given table/graph.
 pub fn (v VulkanBackend) create_texture(mut d Device, desc TextureDesc) !Texture {
 	_ = desc
 	return Texture{ id: d.textures.alloc(Texture{}) }
 }
 
+// create_sampler allocates a sampler handle in the device table.
 pub fn (v VulkanBackend) create_sampler(mut d Device, desc SamplerDesc) !Sampler {
 	_ = desc
 	return Sampler{ id: d.samplers.alloc(Sampler{}) }
 }
 
+// create_shader_module allocates a shader module handle in the device table.
 pub fn (v VulkanBackend) create_shader_module(mut d Device, src ShaderSource) !ShaderModule {
 	_ = src
 	return ShaderModule{ id: d.shaders.alloc(ShaderModule{}) }
 }
 
+// create_render_pipeline allocates a render pipeline handle in the device table.
 pub fn (v VulkanBackend) create_render_pipeline(mut d Device, desc RenderPipelineDesc) !Pipeline {
 	_ = desc
 	return Pipeline{ id: d.pipelines.alloc(Pipeline{}) }
 }
 
+// create_compute_pipeline allocates a compute pipeline handle in the device table.
 pub fn (v VulkanBackend) create_compute_pipeline(mut d Device, desc ComputePipelineDesc) !Pipeline {
 	_ = desc
 	return Pipeline{ id: d.pipelines.alloc(Pipeline{}) }
 }
 
+// create_fence allocates a fence handle in the device table.
 pub fn (v VulkanBackend) create_fence(mut d Device) !Fence {
 	return Fence{ id: d.fences.alloc(Fence{}) }
 }
 
+// create_semaphore allocates a semaphore handle in the device table.
 pub fn (v VulkanBackend) create_semaphore(mut d Device) !Semaphore {
 	return Semaphore{ id: d.semaphores.alloc(Semaphore{}) }
 }
 
+// new_vulkan_backend returns the native Vulkan backend implementation.
 pub fn new_vulkan_backend() VulkanBackend {
 	return VulkanBackend{}
 }
