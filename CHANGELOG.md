@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.22] - 2026-11-28
+
+### Changed
+- Generated IBL environment map is now true HDR RGBA16F (RGBA8 LDR before):
+  `render/half.h` converts the generated f32 sky/sun values to binary16, so
+  the sun can exceed 1.0 without an external HDR asset.
+
 ## [0.0.21] - 2026-11-28
 
 ### Changed

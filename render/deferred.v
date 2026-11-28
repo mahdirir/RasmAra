@@ -15,7 +15,9 @@ import rasmara.scene
 
 #include "@VMODROOT/shader/glsl/gbuffer.h"
 #include "@VMODROOT/shader/glsl/deferred_light.h"
+#include "@VMODROOT/render/half.h"
 
+fn C.rasmara_f32_to_f16(f32) u16
 fn C.gbuf_gbuffer_shader_desc(gfx.Backend) &gfx.ShaderDesc
 fn C.dlight_deferred_light_shader_desc(gfx.Backend) &gfx.ShaderDesc
 
@@ -292,14 +294,13 @@ pub fn (d &DeferredRenderer) render_lights(s &scene.Scene) {
 	gfx.draw(0, 3, 1)
 }
 
-// make_env_image builds a small equirectangular RGBA8 environment map: a
-// sky/ground gradient plus a sun spot. Generated once at startup so IBL needs
-// no external asset (LDR is enough for the sky; sokol requires half-float
-// bytes for rgba16f, which would need a f32->f16 conversion here).
+// make_env_image builds a small equirectangular RGBA16F environment map: a
+// sky/ground gradient plus an HDR sun spot. Generated once at startup, so IBL
+// needs no external HDR asset; f32 values are converted to half floats.
 fn make_env_image() gfx.Image {
 	w := 128
 	h := 64
-	mut data := []u8{len: w * h * 4}
+	mut data := []u16{len: w * h * 4}
 	ground := [f64(0.10), 0.09, 0.08]
 	horizon := [f64(0.55), 0.62, 0.72]
 	zenith := [f64(0.16), 0.30, 0.56]
@@ -323,21 +324,17 @@ fn make_env_image() gfx.Image {
 				} else {
 					horizon[c] + (zenith[c] - horizon[c]) * t
 				}
-				mut v8 := sky + sun
-				if v8 > 1.0 {
-					v8 = 1.0
-				}
-				data[base + c] = u8(v8 * 255.0)
+				data[base + c] = C.rasmara_f32_to_f16(f32(sky + sun))
 			}
-			data[base + 3] = 255
+			data[base + 3] = C.rasmara_f32_to_f16(1.0)
 		}
 	}
 	mut desc := gfx.ImageDesc{}
 	unsafe { vmemset(&desc, 0, int(sizeof(desc))) }
 	desc.width = w
 	desc.height = h
-	desc.pixel_format = .rgba8
-	desc.data.subimage[0][0] = gfx.Range{ ptr: data.data, size: uint(data.len) }
+	desc.pixel_format = .rgba16f
+	desc.data.subimage[0][0] = gfx.Range{ ptr: data.data, size: uint(data.len * 2) }
 	desc.label = c'deferred-env'
 	return gfx.make_image(&desc)
 }

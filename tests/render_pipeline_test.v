@@ -56,6 +56,8 @@ fn test_deferred_lighting_has_ibl() {
 	assert src.contains('vec3 specular_ibl = env_color(reflected)'), 'missing IBL specular reflection'
 	deferred := read_src('render/deferred.v')
 	assert deferred.contains('make_env_image()'), 'the environment map must be generated at runtime'
+	assert deferred.contains('rasmara_f32_to_f16'), 'HDR image data needs f32->f16 conversion'
+	assert deferred.contains('desc.pixel_format = .rgba16f'), 'IBL environment map should be HDR'
 }
 
 // One shader/pipeline/image per frame exhausts sokol's finite pools; every
