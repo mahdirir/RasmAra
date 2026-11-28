@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.0.23] - 2026-11-28
+
+### Added
+- `backend.vulkan_offscreen_pixel_assert(spv_dir) !bool`: the full native
+  Vulkan offscreen path (instance/device, render pass, graphics pipeline,
+  draw, image->buffer readback, 4x4 all-red pixel assert) is now callable
+  through RasmAra's API behind `-d vulkan_native`.
+- `examples/vulkan_render_backend.v` and `tools/verify_vulkan_render.v`
+  (PASS: real GPU, `PIXEL ASSERT OK: 4x4 all red`).
+- `tests/vulkan_render_test.v` guards the compile-time gate and shim wiring.
+
 ## [0.0.22] - 2026-11-28
 
 ### Changed

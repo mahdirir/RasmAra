@@ -22,8 +22,10 @@ Phases are sequential; each must ship a usable increment before the next starts.
   equirectangular IBL map are shipped; prefiltered cubemap environments remain.
 - P6: `VulkanBackend` creates a real native Vulkan device with
   `-d vulkan_native` (vsl.vulkan). A full offscreen Vulkan render pass,
-  pipeline, draw, readback and pixel assert is verified by
-  `tools/verify_vulkan.v`; it is not yet a complete library renderer.
+  pipeline, draw, readback and pixel assert runs through the library API
+  (`backend.vulkan_offscreen_pixel_assert`, `tools/verify_vulkan_render.v`),
+  in addition to the standalone `tools/verify_vulkan.v`. It is a fixed-shader
+  verification path, not yet a general purpose library renderer.
 
 ## Milestones
 - M1 (end P1): "better gg" - textured 3D mesh with lighting, < 40 lines.

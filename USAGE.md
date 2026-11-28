@@ -54,7 +54,8 @@ same APIs remain available and report that native support was not linked in.
 v run tools/verify_shader_targets.v   # WGSL/GLES/HLSL/MSL dialects compile
 v run tools/verify_wgpu.v             # wgpu-native adapter/device
 v run tools/verify_wgpu_backend.v     # RasmAra WgpuBackend
-v run tools/verify_vulkan.v           # offscreen render + readback + pixel assert
+v run tools/verify_vulkan.v           # standalone offscreen render + readback + pixel assert
+v run tools/verify_vulkan_render.v   # the same path through rasmara.backend
 v run tools/verify_vulkan_backend.v   # RasmAra VulkanBackend
 ```
 

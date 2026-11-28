@@ -44,6 +44,9 @@ See SPEC.md for the contract and ROADMAP.md for status.
   that support was not linked in
 - `VulkanBackend` — real native Vulkan device via vsl.vulkan with
   `-d vulkan_native` (see `tools/verify_vulkan_backend.v`)
+- `vulkan_offscreen_pixel_assert(spv_dir) !bool` — full native Vulkan render
+  pass + pipeline + draw + image readback + 4×4 red pixel assert through the
+  library API (see `tools/verify_vulkan_render.v`)
 - `MetalBackend` / `Dx12Backend` — roadmap (P7), not implemented
 
 ## rasmara.render
@@ -61,7 +64,8 @@ See SPEC.md for the contract and ROADMAP.md for status.
 - `render_shadow_map(mut sm, s, light_index, ready)` (owns its pass)
 
 ## Verification tools
-- `v run tools/verify_vulkan.v` — native Vulkan render pass + draw + readback + pixel assert
+- `v run tools/verify_vulkan.v` — standalone native Vulkan render pass + draw + readback + pixel assert
+- `v run tools/verify_vulkan_render.v` — the same path through `rasmara.backend`'s API
 - `v run tools/verify_wgpu.v` — wgpu-native instance + adapter + device
 - `v run tools/verify_wgpu_backend.v` — RasmAra WgpuBackend device
 - `v run tools/verify_vulkan_backend.v` — RasmAra VulkanBackend device
