@@ -50,7 +50,7 @@ pub fn render_scene_pbr(s &scene.Scene, aspect f32, ready bool) {
 // shadow map produced by rasmara.shadows. Call it inside the main render pass
 // (run shadows.render_shadow_map before begin_pass: it owns its own pass).
 pub fn render_scene_pbr_with_shadow(sm &shadows.ShadowMap, s &scene.Scene, aspect f32, ready bool) {
-	pbr_pass(s, aspect, ready, sm.target, sm.light_space, true)
+	pbr_pass(s, aspect, ready, sm.color_target, sm.light_space, true)
 }
 
 fn pbr_pass(s &scene.Scene, aspect f32, ready bool, shadow_img gfx.Image, light_mvp maths.Mat4, use_shadow bool) {
@@ -70,6 +70,8 @@ fn pbr_pass(s &scene.Scene, aspect f32, ready bool, shadow_img gfx.Image, light_
 	pd.layout.buffers[0].stride = pbr_stride
 	pd.depth.write_enabled = true
 	pd.depth.compare = .less_equal
+	// mesh indices are u32 (4 bytes each)
+	pd.index_type = .uint32
 	pd.label = c'pbr'
 	pipeline := gfx.make_pipeline(&pd)
 	gfx.apply_pipeline(pipeline)
@@ -103,7 +105,7 @@ fn pbr_pass(s &scene.Scene, aspect f32, ready bool, shadow_img gfx.Image, light_
 		unsafe { vmemset(&bind, 0, int(sizeof(bind))) }
 		bind.vertex_buffers[0] = vbuf
 		bind.index_buffer = ibuf
-		// texture slots: 0=shadow, 1=albedo, 2=metal, 3=rough, 4=normal (pbr.h)
+		// texture slots: 0=shadow (depth in R), 1=albedo, 2=metal, 3=rough, 4=normal
 		bind.fs.images[0] = if use_shadow { shadow_img } else { white_img }
 		bind.fs.images[1] = white_img
 		bind.fs.images[2] = white_img
@@ -184,6 +186,14 @@ fn pbr_pass(s &scene.Scene, aspect f32, ready bool, shadow_img gfx.Image, light_
 		gfx.destroy_buffer(vbuf)
 		gfx.destroy_buffer(ibuf)
 	}
+
+	// sokol pools are finite: leaking one shader/pipeline/image per frame
+	// exhausts them after a few dozen frames (then apply_uniforms asserts)
+	gfx.destroy_image(white_img)
+	gfx.destroy_image(flat_img)
+	gfx.destroy_sampler(pbr_smp)
+	gfx.destroy_pipeline(pipeline)
+	gfx.destroy_shader(shader)
 }
 
 fn copy16(mut dst [16]f32, src maths.Mat4) {
@@ -230,6 +240,7 @@ fn make_pbr_buffer(m &mesh.Mesh) gfx.Buffer {
 	}
 	mut bd := gfx.BufferDesc{}
 	unsafe { vmemset(&bd, 0, int(sizeof(bd))) }
+	bd.type = .vertexbuffer
 	bd.size = uint(data.len * 4)
 	bd.data = gfx.Range{ ptr: data.data, size: uint(data.len * 4) }
 	return gfx.make_buffer(&bd)
@@ -238,6 +249,7 @@ fn make_pbr_buffer(m &mesh.Mesh) gfx.Buffer {
 fn make_index_buffer(m &mesh.Mesh) gfx.Buffer {
 	mut bd := gfx.BufferDesc{}
 	unsafe { vmemset(&bd, 0, int(sizeof(bd))) }
+	bd.type = .indexbuffer
 	bd.size = uint(m.indices.len * 4)
 	bd.data = gfx.Range{ ptr: m.indices.data, size: uint(m.indices.len * 4) }
 	return gfx.make_buffer(&bd)

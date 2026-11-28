@@ -13,14 +13,16 @@ import rasmara.scene
 
 fn C.shadow_depth_shader_desc(gfx.Backend) &gfx.ShaderDesc
 
-// ShadowMap holds a depth render target + light-space matrix.
+// ShadowMap holds a depth render target, a filterable depth-in-R color target
+// that shaders sample, and the light-space matrix.
 pub struct ShadowMap {
 pub mut:
-	target      gfx.Image
-	sampler     gfx.Sampler
-	light_space maths.Mat4
-	width       int = 1024
-	height      int = 1024
+	target       gfx.Image
+	color_target gfx.Image
+	sampler      gfx.Sampler
+	light_space  maths.Mat4
+	width        int = 1024
+	height       int = 1024
 }
 
 // light_space_matrix builds an orthographic light-space matrix for a directional light.
@@ -43,6 +45,17 @@ pub fn create_shadow_map(width int, height int) ShadowMap {
 	tex_desc.label = c'shadow-map'
 	tex := gfx.make_image(&tex_desc)
 
+	// depth textures need a comparison sampler on some backends; store
+	// gl_FragCoord.z in a regular RGBA8 target so pbr can sample it freely
+	mut color_desc := gfx.ImageDesc{}
+	unsafe { vmemset(&color_desc, 0, int(sizeof(color_desc))) }
+	color_desc.width = width
+	color_desc.height = height
+	color_desc.render_target = true
+	color_desc.pixel_format = .rgba8
+	color_desc.label = c'shadow-map-depth-color'
+	color_img := gfx.make_image(&color_desc)
+
 	mut samp_desc := gfx.SamplerDesc{}
 	unsafe { vmemset(&samp_desc, 0, int(sizeof(samp_desc))) }
 	samp_desc.min_filter = .linear
@@ -51,7 +64,13 @@ pub fn create_shadow_map(width int, height int) ShadowMap {
 	samp_desc.wrap_v = .clamp_to_edge
 	samp := gfx.make_sampler(&samp_desc)
 
-	return ShadowMap{ target: tex, sampler: samp, width: width, height: height }
+	return ShadowMap{
+		target:       tex
+		color_target: color_img
+		sampler:      samp
+		width:        width
+		height:       height
+	}
 }
 
 // render_shadow_map renders scene depth from the light into sm.target.
@@ -73,23 +92,24 @@ pub fn render_shadow_map(mut sm ShadowMap, s &scene.Scene, light_index int, read
 	pd.shader = shader
 	pd.layout.attrs[0].format = .float3
 	pd.layout.buffers[0].stride = int(sizeof(f32) * 3)
+	// mesh indices are u32 (4 bytes each)
+	pd.index_type = .uint32
 	pd.depth.write_enabled = true
 	pd.depth.compare = .less_equal
 	pd.depth.pixel_format = .depth
-	// depth-only pass: no color attachments, so the pipeline must not expect one
-	pd.colors[0].pixel_format = .none
+	pd.colors[0].pixel_format = .rgba8
 	pd.label = c'shadow-depth'
 	pipeline := gfx.make_pipeline(&pd)
 
 	mut att_desc := gfx.AttachmentsDesc{}
 	unsafe { vmemset(&att_desc, 0, int(sizeof(att_desc))) }
+	att_desc.colors[0].image = sm.color_target
 	att_desc.depth_stencil.image = sm.target
 	attachments := gfx.make_attachments(&att_desc)
 
-	mut pass_action := gfx.PassAction{}
-	unsafe { vmemset(&pass_action, 0, int(sizeof(pass_action))) }
+	// white = far depth in the color shadow map, so outside geometry is lit
+	mut pass_action := gfx.create_clear_pass_action(1.0, 1.0, 1.0, 1.0)
 	pass_action.depth.clear_value = 1.0
-	// clear value set; load_action defaults handled by zeroed struct
 
 	pass := gfx.Pass{ action: pass_action, attachments: attachments }
 	gfx.begin_pass(&pass)
@@ -121,6 +141,12 @@ pub fn render_shadow_map(mut sm ShadowMap, s &scene.Scene, light_index int, read
 		gfx.destroy_buffer(ibuf)
 	}
 	gfx.end_pass()
+
+	// attachments/shader/pipeline pools are finite: release them every frame
+	// instead of leaking one of each per shadow pass
+	gfx.destroy_attachments(attachments)
+	gfx.destroy_pipeline(pipeline)
+	gfx.destroy_shader(shader)
 }
 
 fn make_shadow_buffer(m &mesh.Mesh) gfx.Buffer {
@@ -132,6 +158,7 @@ fn make_shadow_buffer(m &mesh.Mesh) gfx.Buffer {
 	}
 	mut bd := gfx.BufferDesc{}
 	unsafe { vmemset(&bd, 0, int(sizeof(bd))) }
+	bd.type = .vertexbuffer
 	bd.size = uint(data.len * 4)
 	bd.data = gfx.Range{ ptr: data.data, size: uint(data.len * 4) }
 	return gfx.make_buffer(&bd)
@@ -140,6 +167,7 @@ fn make_shadow_buffer(m &mesh.Mesh) gfx.Buffer {
 fn make_shadow_index(m &mesh.Mesh) gfx.Buffer {
 	mut bd := gfx.BufferDesc{}
 	unsafe { vmemset(&bd, 0, int(sizeof(bd))) }
+	bd.type = .indexbuffer
 	bd.size = uint(m.indices.len * 4)
 	bd.data = gfx.Range{ ptr: m.indices.data, size: uint(m.indices.len * 4) }
 	return gfx.make_buffer(&bd)

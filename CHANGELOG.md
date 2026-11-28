@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.0.15] - 2026-11-28
+
+### Fixed
+- Real cause of the shadow/PBR failures (found via a sokol validation logger):
+  mesh indices are u32, but index buffers were created with the default
+  VERTEXBUFFER type and pipelines with the default NONE index type, so every
+  indexed draw was silently rejected. Both are now explicit in pbr, shadows
+  and deferred.
+- pbr and shadow passes created a shader + pipeline (and attachments) every
+  frame without destroying them; the pools filled after a few hundred frames
+  and sokol then asserted. All per-frame resources are now released.
+- A depth texture cannot be sampled with a normal filterable sampler. The
+  shadow pass now writes gl_FragCoord.z into an RGBA8 color target (shadow
+  map's `color_target`), which pbr samples with normal 3x3 PCF.
+- Deferred G-buffer pipeline must set `color_count = 3` (sokol defaults to 1).
+- Verification lesson: a hidden CRT assertion dialog was previously mistaken
+  for a healthy "RUNNING" example. Verification now checks sokol validation
+  messages and assertion dialogs explicitly. This supersedes the incomplete
+  depth-only color-format note in 0.0.14.
+
+### Added
+- Deferred renderer (G-buffer + fullscreen Cook-Torrance lighting) and
+  `examples/deferred.v`.
+- `tools/gen_shader.v` regenerates all headers with their module prefixes
+  (shadow/gbuf/dlight) plus the unprefixed pbr header.
+- `tests/render_pipeline_test.v` guards the index-type, resource-release and
+  shadow-target invariants above.
+
 ## [0.0.14] - 2026-11-28
 
 ### Added
