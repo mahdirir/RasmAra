@@ -5,6 +5,7 @@ module main
 
 import rasmara.window
 import rasmara.scene
+import os
 import rasmara.mesh
 import rasmara.maths
 import rasmara.render
@@ -39,7 +40,14 @@ fn init(user_data voidptr) {
 
 	app.scene.lights << scene.Light{ direction: maths.Vec3{-0.5, -1, -1} }
 	app.scene.camera = scene.new_camera3d(maths.Vec3{0, 3, 7}, maths.Vec3{0, 1, 0})
-	app.deferred = render.make_deferred(0, 0)
+	app.deferred = render.make_deferred(sapp.width(), sapp.height())
+	// optional Radiance .hdr environment for IBL
+	env_path := os.getenv('RASMARA_ENV_HDR')
+	if env_path != '' {
+		app.deferred.set_env_hdr(env_path) or {
+			eprintln('IBL environment: ${err.msg()}')
+		}
+	}
 }
 
 fn frame(user_data voidptr) {

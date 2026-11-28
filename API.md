@@ -34,6 +34,11 @@ See SPEC.md for the contract and ROADMAP.md for status.
 ## rasmara.material
 - `Material`
 
+## rasmara.asset
+- `HdrImage { width, height, pixels []f32 }` (linear RGB)
+- `load_hdr(path) !HdrImage`, `parse_hdr(bytes) !HdrImage`: Radiance RGBE
+  equirectangular maps (flat and new-world RLE scanlines)
+
 ## rasmara.shader
 - `ShaderLang`, `ShaderSource`
 
@@ -54,7 +59,8 @@ See SPEC.md for the contract and ROADMAP.md for status.
 - `render_scene_pbr_with_shadow(sm &shadows.ShadowMap, s &Scene, aspect f32, ready bool)`
 - `DeferredRenderer`: `make_deferred(w, h) &DeferredRenderer`, `ensure(w, h)`,
   `render_gbuffer(s, aspect)` (owns its pass), `render_lights(s)` (call inside
-  the swapchain pass), `destroy()`
+  the swapchain pass), `set_env_hdr(path) !` (load a Radiance .hdr IBL map),
+  `destroy()`
 - Shadowed PBR uses the shadow map's filterable `color_target` (depth in R)
   with 3x3 PCF; deferred lighting uses analytic sky IBL.
 

@@ -28,8 +28,11 @@ v install --git https://github.com/harfara/harfara
 ```sh
 v run examples/lit3d.v            # forward PBR
 v run examples/shadow3d.v         # shadowed PBR (light 0 casts shadows)
-v run examples/deferred.v         # deferred shading + analytic IBL
+v run examples/deferred.v         # deferred shading + texture-based IBL
 ```
+
+Set `RASMARA_ENV_HDR=<file.hdr>` to replace the generated IBL environment with
+a Radiance RGBE equirectangular image.
 
 Each example opens a window; closing it exits cleanly. If an assertion dialog
 appears, sokol rejected a call — build a diagnostic with a file logger to see

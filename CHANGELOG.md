@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.26] - 2026-11-28
+
+### Added
+- `rasmara.asset` Radiance RGBE (.hdr) loader: `HdrImage`, `load_hdr`,
+  `parse_hdr` (flat and new-world RLE scanlines), with synthetic-fixture tests.
+- `DeferredRenderer.set_env_hdr(path) !` uploads a loaded HDR equirectangular
+  map as the IBL environment (f32 -> f16 via render/half.h). The deferred
+  example reads `RASMARA_ENV_HDR` to use one.
+
 ## [0.0.25] - 2026-11-28
 
 ### Changed

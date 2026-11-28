@@ -10,6 +10,7 @@ module render
 
 import math
 import sokol.gfx
+import rasmara.asset
 import rasmara.maths
 import rasmara.scene
 
@@ -169,6 +170,33 @@ pub fn (mut d DeferredRenderer) destroy() {
 	d.ready = false
 	d.w = 0
 	d.h = 0
+}
+
+// set_env_hdr replaces the generated IBL environment with a Radiance .hdr
+// equirectangular image. Call between frames (not while a pass is active).
+pub fn (mut d DeferredRenderer) set_env_hdr(path string) ! {
+	if !d.ready {
+		return error('deferred renderer is not ready')
+	}
+	hdr := asset.load_hdr(path) or { return error('deferred IBL: ${err}') }
+	n := hdr.width * hdr.height
+	mut data := []u16{len: n * 4}
+	for i in 0 .. n {
+		data[i * 4] = C.rasmara_f32_to_f16(hdr.pixels[i * 3])
+		data[i * 4 + 1] = C.rasmara_f32_to_f16(hdr.pixels[i * 3 + 1])
+		data[i * 4 + 2] = C.rasmara_f32_to_f16(hdr.pixels[i * 3 + 2])
+		data[i * 4 + 3] = C.rasmara_f32_to_f16(1.0)
+	}
+	mut desc := gfx.ImageDesc{}
+	unsafe { vmemset(&desc, 0, int(sizeof(desc))) }
+	desc.width = hdr.width
+	desc.height = hdr.height
+	desc.pixel_format = .rgba16f
+	desc.data.subimage[0][0] = gfx.Range{ ptr: data.data, size: uint(data.len * 2) }
+	desc.label = c'deferred-env-hdr'
+	new_img := gfx.make_image(&desc)
+	gfx.destroy_image(d.env_img)
+	d.env_img = new_img
 }
 
 // render_gbuffer renders scene geometry into the G-buffer; it begins and ends
