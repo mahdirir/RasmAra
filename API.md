@@ -43,8 +43,10 @@ See SPEC.md for the contract and ROADMAP.md for status.
 - `ShaderLang`, `ShaderSource`
 - `compile_rasm(src string, target ShaderLang) !string` — Tier-1 RasmShader
   front-end: lexer + parser + static type checks (no implicit conversions)
-  lowering the SPEC §4 subset to WGSL. Only `.wgsl` is implemented; errors
-  carry line and column. (`transpile()` remains the older keyword pass.)
+  lowering the SPEC §4 subset to WGSL. Only `.wgsl` is implemented; source
+  errors carry line and column (target-selection errors have no source
+  position). Common implicit conversions are rejected; full type inference is
+  not implemented. (`transpile()` remains the older keyword pass.)
 
 ## rasmara.backend (concrete)
 - `SokolBackend` — default, always available

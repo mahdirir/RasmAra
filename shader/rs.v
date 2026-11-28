@@ -2,8 +2,10 @@
 // Use of this source code is governed by an MIT license.
 
 // RasmShader (RS) Tier 1: a small, statically typed, V-flavoured front-end
-// lowering SPEC.md section 4's shader subset to WGSL. No implicit conversions,
-// no pointers, no control flow yet. Errors carry line and column.
+// lowering SPEC.md section 4's shader subset to WGSL. Common implicit
+// conversions are rejected; no pointers, no control flow yet. Lexer, parser
+// and type errors carry line and column; target-selection errors have no
+// source position.
 module shader
 
 enum RsTokKind {
@@ -40,6 +42,7 @@ enum RsExprKind {
 	path
 	call
 	binary
+	group
 }
 
 struct RsExpr {
@@ -51,6 +54,7 @@ mut:
 	args   []&RsExpr
 	left   &RsExpr = unsafe { nil }
 	right  &RsExpr = unsafe { nil }
+	inner  &RsExpr = unsafe { nil }
 }
 
 enum RsStmtKind {
@@ -94,7 +98,7 @@ mut:
 }
 
 // compile_rasm lowers a Tier-1 RS source string to WGSL. Only ShaderLang.wgsl
-// is implemented in this increment; every error includes a line and column.
+// is implemented in this increment; source errors include a line and column.
 pub fn compile_rasm(src string, target ShaderLang) !string {
 	if target != .wgsl {
 		return error('rasm: only the WGSL target is implemented')
@@ -182,10 +186,12 @@ fn lex_rs(src string) ![]RsToken {
 
 struct RsParser {
 mut:
-	toks    []RsToken
-	pos     int
-	structs map[string][]RsField
-	types   map[string]bool
+	toks           []RsToken
+	pos            int
+	structs        map[string][]RsField
+	types          map[string]bool
+	vars           map[string]RsType
+	current_struct string
 }
 
 fn (p &RsParser) peek() RsToken {
@@ -232,6 +238,9 @@ fn (mut p RsParser) parse_type() !RsType {
 	if !p.types[name] && name !in p.structs {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown type `${name}`')
 	}
+	if elem != '' && !p.types[elem] && elem !in p.structs {
+		return error('rasm: line ${t.line}, col ${t.col}: unknown element type `${elem}`')
+	}
 	return RsType{ name: name, elem: elem }
 }
 
@@ -258,7 +267,11 @@ fn (mut p RsParser) parse_program() !RsProgram {
 				return error(p.fail('expected a struct name'))
 			}
 			s.name = p.advance().text
+			if s.name in p.structs {
+				return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate struct `${s.name}`')
+			}
 			p.structs[s.name] = []RsField{}
+			p.current_struct = s.name
 			p.expect('{') or { return err }
 			for p.peek().text != '}' {
 				if p.peek().kind == .eof {
@@ -282,17 +295,40 @@ fn (mut p RsParser) parse_program() !RsProgram {
 	return prog
 }
 
-// parse_annotation consumes an @name or @name(arg) token and returns its full text.
-fn (mut p RsParser) parse_annotation() string {
-	mut text := p.advance().text
+fn all_digits(s string) bool {
+	if s.len == 0 {
+		return false
+	}
+	for c in s {
+		if c < u8(48) || c > u8(57) {
+			return false
+		}
+	}
+	return true
+}
+
+// parse_annotation consumes @name or @name(arg), validating the built-in
+// attribute spellings instead of copying raw text into invalid WGSL.
+fn (mut p RsParser) parse_annotation() !string {
+	t := p.advance()
+	mut text := t.text
+	mut args := []string{}
 	if p.peek().text == '(' {
 		p.advance()
-		text += '('
-		for p.peek().text != ')' && p.peek().kind != .eof {
-			text += p.advance().text
+		for p.peek().text != ')' {
+			if p.peek().kind == .eof {
+				return error(p.fail('expected `)`'))
+			}
+			args << p.advance().text
 		}
-		p.expect(')') or { return text + ')' }
-		text += ')'
+		p.expect(')') or { return err }
+		text += '(${args.join(',')})'
+	}
+	if text.starts_with('@location') && (args.len != 1 || !all_digits(args[0])) {
+		return error('rasm: line ${t.line}, col ${t.col}: @location needs one non-negative integer')
+	}
+	if text.starts_with('@builtin') && (args.len != 1 || args[0].len == 0 || !is_alpha(args[0][0])) {
+		return error('rasm: line ${t.line}, col ${t.col}: @builtin needs one name')
 	}
 	return text
 }
@@ -300,13 +336,18 @@ fn (mut p RsParser) parse_annotation() string {
 fn (mut p RsParser) parse_field() !RsField {
 	mut attrs := []string{}
 	for p.peek().kind == .annotation {
-		attrs << p.parse_annotation()
+		attrs << p.parse_annotation() or { return err }
 	}
 	name_t := p.peek()
 	if name_t.kind != .ident {
 		return error(p.fail('expected a field name'))
 	}
 	name := p.advance().text
+	for f in p.structs[p.current_struct] {
+		if f.name == name {
+			return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate field `${name}`')
+		}
+	}
 	p.expect(':') or { return err }
 	typ := p.parse_type() or { return err }
 	return RsField{ attrs: attrs, name: name, typ: typ }
@@ -316,7 +357,7 @@ fn (mut p RsParser) parse_fn() !RsFn {
 	mut f := RsFn{}
 	mut stage := ''
 	for p.peek().kind == .annotation {
-		a := p.parse_annotation()
+		a := p.parse_annotation() or { return err }
 		if a == '@vertex' || a == '@fragment' {
 			stage = a[1..]
 		}
@@ -342,7 +383,7 @@ fn (mut p RsParser) parse_fn() !RsFn {
 	p.expect(')') or { return err }
 	p.expect('->') or { return err }
 	if p.peek().kind == .annotation {
-		f.ret_attrs << p.parse_annotation()
+		f.ret_attrs << p.parse_annotation() or { return err }
 	}
 	f.ret_type = p.parse_type() or { return err }
 	p.expect('{') or { return err }
@@ -357,11 +398,13 @@ fn (mut p RsParser) parse_fn() !RsFn {
 }
 
 fn (mut p RsParser) parse_stmt() !RsStmt {
-	mut s := RsStmt{ line: p.peek().line }
+	pos_t := p.peek()
+	mut s := RsStmt{ line: pos_t.line }
 	if p.peek().text == 'return' {
 		p.advance()
 		s.kind = .return_
 		s.expr = p.parse_expr() or { return err }
+		validate_expr(s.expr, s.line, pos_t.col) or { return err }
 		return s
 	}
 	if p.peek().text == 'let' || p.peek().text == 'mut' {
@@ -374,11 +417,16 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 		s.name = p.advance().text
 		p.expect(':') or { return err }
 		s.typ = p.parse_type() or { return err }
+		if !is_var && p.peek().text != '=' {
+			return error('rasm: line ${name_t.line}, col ${name_t.col}: let requires an initializer')
+		}
 		if p.peek().text == '=' {
 			p.advance()
 			s.expr = p.parse_expr() or { return err }
-			check_assignment(s.name, s.typ, s.expr, name_t.line) or { return err }
+			check_assignment(s.name, s.typ, s.expr, name_t.line, name_t.col) or { return err }
+			validate_expr(s.expr, name_t.line, name_t.col) or { return err }
 		}
+		p.vars[s.name] = s.typ
 		return s
 	}
 	// assignment: target = expr
@@ -399,12 +447,39 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 	s.kind = .assign
 	s.target = target
 	s.expr = p.parse_expr() or { return err }
+	base := target.split('.')[0]
+	if typ := p.vars[base] {
+		check_assignment(base, typ, s.expr, target_t.line, target_t.col) or { return err }
+	}
+	validate_expr(s.expr, target_t.line, target_t.col) or { return err }
 	return s
 }
 
-fn check_assignment(name string, typ RsType, expr &RsExpr, line int) ! {
+fn check_assignment(name string, typ RsType, expr &RsExpr, line int, col int) ! {
 	if typ.name == 'f32' && expr.kind == .literal && expr.is_int {
-		return error('rasm: line ${line}: implicit conversion of integer literal to f32 for `${name}`')
+		return error('rasm: line ${line}, col ${col}: implicit conversion of integer literal to f32 for `${name}`')
+	}
+	if (typ.name == 'i32' || typ.name == 'u32') && expr.kind == .literal && !expr.is_int {
+		return error('rasm: line ${line}, col ${col}: implicit conversion of float literal to ${typ.name} for `${name}`')
+	}
+}
+
+// validate_expr rejects integer literals passed to vecN<f32> constructors;
+// those are implicit conversions the Tier-1 language does not allow.
+fn validate_expr(expr &RsExpr, line int, col int) ! {
+	if expr.kind == .call && expr.text.starts_with('vec') {
+		for a in expr.args {
+			if a.kind == .literal && a.is_int {
+				return error('rasm: line ${line}: implicit conversion of integer literal to f32 in `${expr.text}`')
+			}
+		}
+	}
+	if expr.kind == .binary {
+		validate_expr(expr.left, line, col) or { return err }
+		validate_expr(expr.right, line, col) or { return err }
+	}
+	if expr.kind == .group {
+		validate_expr(expr.inner, line, col) or { return err }
 	}
 }
 
@@ -475,7 +550,7 @@ fn (mut p RsParser) parse_primary() !&RsExpr {
 		p.advance()
 		e := p.parse_expr() or { return err }
 		p.expect(')') or { return err }
-		return e
+		return &RsExpr{ kind: .group, inner: e }
 	}
 	return error(p.fail('expected an expression'))
 }
@@ -499,6 +574,9 @@ fn emit_expr(e &RsExpr) string {
 		.binary {
 			return '${emit_expr(e.left)} ${e.op} ${emit_expr(e.right)}'
 		}
+		.group {
+			return '(${emit_expr(e.inner)})'
+		}
 	}
 	return ''
 }
@@ -507,13 +585,26 @@ fn emit_wgsl(prog &RsProgram) !string {
 	mut out := ''
 	for s in prog.structs {
 		out += 'struct ${s.name} {\n'
-		mut location := 0
+		// reserve explicit locations first, then hand out the smallest free one
+		mut used := []int{}
+		for f in s.fields {
+			for a in f.attrs {
+				if a.starts_with('@location(') {
+					inner := a['@location('.len..a.len - 1]
+					used << inner.int()
+				}
+			}
+		}
 		for f in s.fields {
 			mut attrs := f.attrs.clone()
 			if attrs.len == 0 {
-				attrs << '@location(${location})'
+				mut loc := 0
+				for loc < 64 && loc in used {
+					loc++
+				}
+				attrs << '@location(${loc})'
+				used << loc
 			}
-			location++
 			for a in attrs {
 				out += '  ${a} '
 			}

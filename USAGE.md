@@ -21,7 +21,7 @@ v install --local .    # from the repo root
 import rasmara.shader
 
 wgsl := shader.compile_rasm(rasm_source, .wgsl) or {
-	eprintln(err.msg()) // "rasm: line N, col M: ..."
+	eprintln(err.msg()) // "rasm: line N, col M: ..." for source errors
 	return
 }
 ```

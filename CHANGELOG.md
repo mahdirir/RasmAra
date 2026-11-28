@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.0.29] - 2026-11-29
+
+### Fixed (adversarial review of 0.0.28)
+- Parenthesised expressions are now grouped nodes, so `(a + b) * c` no longer
+  lowers to `a + b * c`.
+- Auto `@location` allocation skips explicit locations instead of colliding.
+- `let` without an initializer is a positioned parse error (WGSL `let` needs
+  one); `mut` may still omit it.
+- Implicit-conversion checks now cover assignments, float literals into
+  i32/u32 and integer literals in `vecN<f32>` constructors; diagnostics carry
+  line and column. Docs now say "common conversions", not full inference.
+- Generic element types, annotation arguments and duplicate struct/field
+  names are validated; malformed attributes and duplicate declarations no
+  longer emit invalid WGSL.
+- Tests strengthened: target-guard error text, error line>1 + column, and
+  golden coverage for grouped expressions, non-vec calls, `-` and `/`.
+
 ## [0.0.28] - 2026-11-29
 
 ### Added

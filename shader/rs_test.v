@@ -52,9 +52,9 @@ fn test_compile_spec_example_to_wgsl() {
 }
 
 fn test_bad_type_reports_line() {
-	src := 'struct A { p: vec9<f32> }\n'
+	src := 'struct A { p: f32 }\nstruct B { q: vec9<f32> }\n'
 	err_msg := shader.compile_rasm(src, .wgsl) or {
-		assert err.msg().contains('line 1'), 'expected a line number, got: ${err.msg()}'
+		assert err.msg().contains('line 2, col'), 'expected a line and column, got: ${err.msg()}'
 		assert err.msg().contains('vec9'), 'expected the bad type name, got: ${err.msg()}'
 		return
 	}
@@ -71,8 +71,11 @@ fn test_implicit_conversion_rejected() {
 }
 
 fn test_non_wgsl_target_rejected() {
-	_ = shader.compile_rasm(spec_example, .slang) or { return }
-	panic('only the WGSL target is implemented in this increment')
+	msg := shader.compile_rasm(spec_example, .slang) or {
+		assert err.msg().contains('WGSL'), 'unexpected error: ${err.msg()}'
+		return
+	}
+	panic('only the WGSL target is implemented in this increment: ${msg}')
 }
 
 fn test_lex_error_reports_position() {
