@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.0.17] - 2026-11-28
+
+### Added
+- WgpuBackend now implements the Backend interface and performs real
+  wgpu-native instance -> adapter -> device creation behind the compile-time
+  flag `-d wgpu_native`. The WebGPU ABI lives in a thin C shim
+  (`backend/wgpu_shim.h`); default builds remain portable and report that
+  support was not linked in.
+- `examples/wgpu_device.v` and `tools/verify_wgpu_backend.v`: real adapter
+  reported as "NVIDIA GeForce GTX 1650" on this host (PASS).
+
 ## [0.0.16] - 2026-11-28
 
 ### Added
