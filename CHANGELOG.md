@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.20] - 2026-11-28
+
+### Changed
+- Documentation refreshed: README/API/USAGE now describe the shipped backends,
+  deferred renderer + IBL, shadowed PBR and all verification tools. Stale
+  claims about unimplemented Metal/DX12 backends removed.
+
 ## [0.0.19] - 2026-11-28
 
 ### Fixed

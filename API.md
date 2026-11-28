@@ -5,7 +5,8 @@ See SPEC.md for the contract and ROADMAP.md for status.
 
 ## rasmara (root)
 - `version string`
-- `backend_name() string`
+- `backend_name() string` — `sokol`, or `wgpu` / `vulkan` under the matching build flag
+- `new_sokol_backend()`, `new_wgpu_backend()`, `new_vulkan_backend()`
 
 ## rasmara.maths
 - `Vec2`, `Vec3`, `Vec4`, `Mat4`
@@ -37,7 +38,35 @@ See SPEC.md for the contract and ROADMAP.md for status.
 - `ShaderLang`, `ShaderSource`
 
 ## rasmara.backend (concrete)
-- `SokolBackend`, `WgpuBackend`, `VulkanBackend`, `MetalBackend`, `Dx12Backend`
+- `SokolBackend` — default, always available
+- `WgpuBackend` — real wgpu-native adapter/device with `-d wgpu_native`
+  (see `tools/verify_wgpu_backend.v`); without the flag its device reports
+  that support was not linked in
+- `VulkanBackend` — real native Vulkan device via vsl.vulkan with
+  `-d vulkan_native` (see `tools/verify_vulkan_backend.v`)
+- `MetalBackend` / `Dx12Backend` — roadmap (P7), not implemented
+
+## rasmara.render
+- `render_scene_pbr(s &Scene, aspect f32, ready bool)`
+- `render_scene_pbr_with_shadow(sm &shadows.ShadowMap, s &Scene, aspect f32, ready bool)`
+- `DeferredRenderer`: `make_deferred(w, h) &DeferredRenderer`, `ensure(w, h)`,
+  `render_gbuffer(s, aspect)` (owns its pass), `render_lights(s)` (call inside
+  the swapchain pass), `destroy()`
+- Shadowed PBR uses the shadow map's filterable `color_target` (depth in R)
+  with 3x3 PCF; deferred lighting uses analytic sky IBL.
+
+## rasmara.shadows
+- `ShadowMap` (fields include `color_target` and `light_space`)
+- `create_shadow_map(width, height) ShadowMap`
+- `render_shadow_map(mut sm, s, light_index, ready)` (owns its pass)
+
+## Verification tools
+- `v run tools/verify_vulkan.v` — native Vulkan render pass + draw + readback + pixel assert
+- `v run tools/verify_wgpu.v` — wgpu-native instance + adapter + device
+- `v run tools/verify_wgpu_backend.v` — RasmAra WgpuBackend device
+- `v run tools/verify_vulkan_backend.v` — RasmAra VulkanBackend device
+- `v run tools/verify_shader_targets.v` — all shaders × 6 dialects (WGSL, GLES included)
+- `v run tools/gen_shader.v` — regenerate all shader headers with module prefixes
 
 ## rasmara.debug
 - `push_marker(name)`

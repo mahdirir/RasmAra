@@ -40,7 +40,7 @@ v install --git https://github.com/harfara/harfara
 | `rasmara` | root: version, backend selection |
 | `rasmara.maths` | Vec2/3/4, Mat4, Quat, transform |
 | `rasmara.core` | Color, Rect, handles, errors |
-| `rasmara.backend` | Backend interface + sokol/wgpu/vulkan/metal/dx12 |
+| `rasmara.backend` | Backend interface; sokol (default), wgpu + Vulkan device paths behind build flags |
 | `rasmara.window` | Window + events |
 | `rasmara.input` | InputState |
 | `rasmara.draw2d` | immediate-mode 2D |
