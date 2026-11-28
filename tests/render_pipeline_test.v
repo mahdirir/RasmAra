@@ -46,13 +46,16 @@ fn test_shadow_map_exposes_filterable_depth_target() {
 	assert pbr.contains('sm.color_target'), 'PBR shadow pass must sample the filterable depth target'
 }
 
-// Deferred IBL uses an analytic sky gradient for diffuse irradiance and
-// Fresnel-weighted specular reflections (no HDR cubemap yet).
+// Deferred IBL samples a generated equirectangular environment map for
+// diffuse irradiance and Fresnel-weighted specular reflections.
 fn test_deferred_lighting_has_ibl() {
 	src := read_src('shader/glsl/deferred_light.glsl')
-	assert src.contains('vec3 sky_color('), 'deferred lighting needs its analytic environment'
-	assert src.contains('vec3 irradiance = sky_color(n)'), 'missing IBL diffuse irradiance'
-	assert src.contains('vec3 specular_ibl = sky_color(reflected)'), 'missing IBL specular reflection'
+	assert src.contains('uniform texture2D env_tex;'), 'deferred lighting needs an environment map'
+	assert src.contains('vec3 env_color('), 'missing equirectangular environment sampling'
+	assert src.contains('vec3 irradiance = env_color(n)'), 'missing IBL diffuse irradiance'
+	assert src.contains('vec3 specular_ibl = env_color(reflected)'), 'missing IBL specular reflection'
+	deferred := read_src('render/deferred.v')
+	assert deferred.contains('make_env_image()'), 'the environment map must be generated at runtime'
 }
 
 // One shader/pipeline/image per frame exhausts sokol's finite pools; every

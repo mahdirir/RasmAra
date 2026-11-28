@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.21] - 2026-11-28
+
+### Changed
+- Deferred IBL now samples a generated equirectangular environment map
+  (sky/ground gradient + sun) at a dedicated fragment bind slot, instead of
+  the earlier purely analytic sky function. The map is RGBA8 (no HDR asset,
+  no f32->f16 conversion); roughness still blurs the reflection by tilting
+  it toward the normal.
+
 ## [0.0.20] - 2026-11-28
 
 ### Changed

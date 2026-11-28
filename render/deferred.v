@@ -8,6 +8,7 @@
 // fit in V's single C translation unit).
 module render
 
+import math
 import sokol.gfx
 import rasmara.maths
 import rasmara.scene
@@ -62,6 +63,7 @@ mut:
 	normal_img       gfx.Image
 	world_img        gfx.Image
 	depth_img        gfx.Image
+	env_img          gfx.Image
 	w                int
 	h                int
 	ready            bool
@@ -139,6 +141,7 @@ pub fn (mut d DeferredRenderer) ensure(w int, h int) {
 	smp.wrap_u = .clamp_to_edge
 	smp.wrap_v = .clamp_to_edge
 	d.sampler = gfx.make_sampler(&smp)
+	d.env_img = make_env_image()
 
 	d.w = w
 	d.h = h
@@ -155,6 +158,7 @@ pub fn (mut d DeferredRenderer) destroy() {
 	gfx.destroy_image(d.normal_img)
 	gfx.destroy_image(d.world_img)
 	gfx.destroy_image(d.depth_img)
+	gfx.destroy_image(d.env_img)
 	gfx.destroy_sampler(d.sampler)
 	gfx.destroy_pipeline(d.gbuf_pipeline)
 	gfx.destroy_pipeline(d.light_pipeline)
@@ -241,9 +245,10 @@ pub fn (d &DeferredRenderer) render_lights(s &scene.Scene) {
 	bind.fs.images[0] = d.albedo_img
 	bind.fs.images[1] = d.normal_img
 	bind.fs.images[2] = d.world_img
-	for i in 0 .. 3 {
+	for i in 0 .. 4 {
 		bind.fs.samplers[i] = d.sampler
 	}
+	bind.fs.images[3] = d.env_img
 
 	cam := s.camera
 	mut fs := C.dlight_lfs_params_t{}
@@ -285,6 +290,56 @@ pub fn (d &DeferredRenderer) render_lights(s &scene.Scene) {
 	gfx.apply_bindings(&bind)
 	// fullscreen triangle from gl_VertexIndex: no vertex buffer needed
 	gfx.draw(0, 3, 1)
+}
+
+// make_env_image builds a small equirectangular RGBA8 environment map: a
+// sky/ground gradient plus a sun spot. Generated once at startup so IBL needs
+// no external asset (LDR is enough for the sky; sokol requires half-float
+// bytes for rgba16f, which would need a f32->f16 conversion here).
+fn make_env_image() gfx.Image {
+	w := 128
+	h := 64
+	mut data := []u8{len: w * h * 4}
+	ground := [f64(0.10), 0.09, 0.08]
+	horizon := [f64(0.55), 0.62, 0.72]
+	zenith := [f64(0.16), 0.30, 0.56]
+	for y in 0 .. h {
+		v := f64(y) / f64(h - 1)
+		dy := math.cos(v * math.pi)
+		t := (dy + 1.0) * 0.5
+		for x in 0 .. w {
+			u := f64(x) / f64(w - 1)
+			phi := (u - 0.5) * 2.0 * math.pi
+			r := math.sqrt(1.0 - dy * dy)
+			dx := r * math.cos(phi)
+			dz := r * math.sin(phi)
+			// sun direction (0.4, 0.7, 0.2) normalized
+			dot := dx * 0.4588 + dy * 0.8029 + dz * 0.2294
+			sun := if dot > 0.0 { math.pow(dot, 64.0) * 6.0 } else { 0.0 }
+			base := (y * w + x) * 4
+			for c in 0 .. 3 {
+				sky := if dy < 0.0 {
+					ground[c] + (horizon[c] - ground[c]) * t
+				} else {
+					horizon[c] + (zenith[c] - horizon[c]) * t
+				}
+				mut v8 := sky + sun
+				if v8 > 1.0 {
+					v8 = 1.0
+				}
+				data[base + c] = u8(v8 * 255.0)
+			}
+			data[base + 3] = 255
+		}
+	}
+	mut desc := gfx.ImageDesc{}
+	unsafe { vmemset(&desc, 0, int(sizeof(desc))) }
+	desc.width = w
+	desc.height = h
+	desc.pixel_format = .rgba8
+	desc.data.subimage[0][0] = gfx.Range{ ptr: data.data, size: uint(data.len) }
+	desc.label = c'deferred-env'
+	return gfx.make_image(&desc)
 }
 
 fn make_deferred_target(w int, h int, pf gfx.PixelFormat, label &u8) gfx.Image {
