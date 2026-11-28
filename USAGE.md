@@ -61,6 +61,11 @@ v run tools/verify_vulkan_backend.v   # RasmAra VulkanBackend
 
 Tools skip with exit 0 when their optional SDK/library is unavailable.
 
+Web builds are currently blocked by V 0.5.2: `v -cc emcc -os browser` and
+`v -cc emcc -os wasi` both report "unsupported target OS", and `-b wasm` uses
+the SSA backend which cannot link sokol C code. Shader dialects (WGSL/GLES)
+still compile and are checked by `verify_shader_targets`.
+
 ## CI
 
 GitHub Actions runs `v fmt -l`, `v vet`, `v test` on Windows/Linux/macOS. See `.github/workflows/ci.yml`.

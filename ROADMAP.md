@@ -16,8 +16,11 @@ Phases are sequential; each must ship a usable increment before the next starts.
 
 ## Current status (2026-11-28)
 - P4: `WgpuBackend` creates a real wgpu-native adapter/device with
-  `-d wgpu_native`; all shaders compile to WGSL/GLES dialects. A browser
-  runtime (Emscripten/WebGPU) has not been validated.
+  `-d wgpu_native`; all shaders compile to WGSL/GLES dialects. Browser runtime
+  is BLOCKED by V 0.5.2: the C backend rejects `-os browser` and `-os wasi`
+  ("unsupported target OS"), while the experimental `-b wasm` SSA backend
+  cannot link the C libraries (sokol) the renderer is built on. Emscripten
+  7.0.1 is installed locally; revisit when V supports an Emscripten C target.
 - Shading: shadowed forward PBR and deferred PBR with a generated HDR
   equirectangular IBL map are shipped; prefiltered cubemap environments remain.
 - P6: `VulkanBackend` creates a real native Vulkan device with

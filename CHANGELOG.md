@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.24] - 2026-11-28
+
+### Changed
+- Documented the measured web-target blocker: V 0.5.2's C backend rejects
+  `-os browser`/`-os wasi`, and the SSA `-b wasm` backend cannot link sokol.
+  Emscripten 7.0.1 is installed; browser runtime remains unavailable until V
+  supports an Emscripten C target. WGSL/GLES shader compilation is unaffected.
+
 ## [0.0.23] - 2026-11-28
 
 ### Added
