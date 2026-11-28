@@ -14,6 +14,15 @@ Phases are sequential; each must ship a usable increment before the next starts.
 | 7 | Native Metal + DX12 | 6-12 mo |
 | 8 | Demo game + docs + vpm publish + optional vlib PR | 1-2 mo |
 
+## Current status (2026-11-28)
+- P4: `WgpuBackend` creates a real wgpu-native adapter/device with
+  `-d wgpu_native`; all shaders compile to WGSL/GLES dialects. A browser
+  runtime (Emscripten/WebGPU) has not been validated.
+- P6: `VulkanBackend` creates a real native Vulkan device with
+  `-d vulkan_native` (vsl.vulkan). A full offscreen Vulkan render pass,
+  pipeline, draw, readback and pixel assert is verified by
+  `tools/verify_vulkan.v`; it is not yet a complete library renderer.
+
 ## Milestones
 - M1 (end P1): "better gg" - textured 3D mesh with lighting, < 40 lines.
 - M2 (end P2): render graph + text + 2D; game-jam viable.

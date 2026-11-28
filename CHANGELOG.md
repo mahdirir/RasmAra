@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.18] - 2026-11-28
+
+### Added
+- VulkanBackend now implements the Backend interface and creates a real native
+  Vulkan device through vsl.vulkan behind `-d vulkan_native` (default builds
+  stay portable). `examples/vulkan_backend_device.v` and
+  `tools/verify_vulkan_backend.v` report the selected GPU (GTX 1650 here).
+- `tests/vulkan_backend_test.v` guards the device API; ROADMAP now records
+  the actual P4/P6 status.
+
 ## [0.0.17] - 2026-11-28
 
 ### Added

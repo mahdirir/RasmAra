@@ -1,13 +1,13 @@
 import rasmara.backend
 
-fn test_vulkan_backend_implements_interface() {
-	v := backend.Backend(backend.new_vulkan_backend())
-	assert v.name() == 'vulkan'
-	cfg := backend.DeviceConfig{}
-	mut ok := true
-	_ := v.create_device(cfg) or {
-		ok = false
-		backend.Device{}
+// The VulkanBackend API must work in default builds (reports "not linked")
+// and in -d vulkan_native builds (reports the selected GPU).
+fn test_vulkan_backend_device() {
+	b := backend.new_vulkan_backend()
+	assert b.name() == 'vulkan'
+	d := b.create_device(backend.DeviceConfig{ backend: .vulkan }) or {
+		panic(err.msg())
 	}
-	assert ok == false
+	assert d.backend_kind == .vulkan
+	assert d.name.starts_with('vulkan')
 }
