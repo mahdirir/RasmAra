@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.19] - 2026-11-28
+
+### Fixed
+- `rasmara.version` was stale (0.0.13); kept in sync with the changelog.
+- `backend_name()` now reflects the active build flags (sokol / wgpu / vulkan).
+
+### Added
+- Root API convenience constructors: `new_sokol_backend()`,
+  `new_wgpu_backend()`, `new_vulkan_backend()`.
+
 ## [0.0.18] - 2026-11-28
 
 ### Added
