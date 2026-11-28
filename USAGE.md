@@ -15,6 +15,22 @@ v vet .        # vet
 v install --local .    # from the repo root
 ```
 
+## RasmShader (Tier 1)
+
+```v
+import rasmara.shader
+
+wgsl := shader.compile_rasm(rasm_source, .wgsl) or {
+	eprintln(err.msg()) // "rasm: line N, col M: ..."
+	return
+}
+```
+
+The supported subset is SPEC.md §4: structs with WGSL attributes,
+`@vertex`/`@fragment` functions, `let`/`mut`, assignment, `return`, vector
+constructors and arithmetic. No implicit conversions, pointers or control flow
+yet; `.slang` output is not implemented in this increment.
+
 ## Optional dependency: harfara
 
 Text rendering requires harfara. Until it is published on vpm, install from git:

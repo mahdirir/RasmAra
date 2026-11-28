@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.28] - 2026-11-29
+
+### Added
+- Tier-1 RasmShader compiler: `shader.compile_rasm(src, .wgsl) !string` —
+  lexer, recursive-descent parser, static type checks (no implicit
+  conversions) and a WGSL emitter for the SPEC §4 subset. Errors carry line
+  and column; golden-output, bad-type, implicit-conversion, lex and
+  unsupported-target tests are included.
+- Scope decisions approved before implementation: WGSL only, SPEC-example
+  grammar, positioned errors, source-string return. Slang output, control
+  flow, textures and sokol pipeline integration are out of scope.
+
 ## [0.0.27] - 2026-11-29
 
 ### Changed

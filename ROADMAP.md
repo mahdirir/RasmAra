@@ -21,6 +21,9 @@ Phases are sequential; each must ship a usable increment before the next starts.
   ("unsupported target OS"), while the experimental `-b wasm` SSA backend
   cannot link the C libraries (sokol) the renderer is built on. Emscripten
   7.0.1 is installed locally; revisit when V supports an Emscripten C target.
+- P4 RS compiler: Tier-1 `.rasm` lexer/parser/type-checker lowering the SPEC §4
+  subset to WGSL is shipped (`shader.compile_rasm`); Slang output, control flow
+  and textures remain for a later increment.
 - Shading: shadowed forward PBR and deferred PBR with CPU-prefiltered IBL
   cubemaps (diffuse irradiance + roughness mips) from generated or .hdr
   equirectangular environments are shipped.

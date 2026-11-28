@@ -1,0 +1,563 @@
+// Copyright (c) 2026 mahdirir. All rights reserved.
+// Use of this source code is governed by an MIT license.
+
+// RasmShader (RS) Tier 1: a small, statically typed, V-flavoured front-end
+// lowering SPEC.md section 4's shader subset to WGSL. No implicit conversions,
+// no pointers, no control flow yet. Errors carry line and column.
+module shader
+
+enum RsTokKind {
+	eof
+	ident
+	number
+	annotation
+	punct
+}
+
+struct RsToken {
+mut:
+	kind RsTokKind
+	text string
+	line int
+	col  int
+}
+
+struct RsField {
+mut:
+	attrs []string
+	name  string
+	typ   RsType
+}
+
+struct RsType {
+mut:
+	name string
+	elem string
+}
+
+enum RsExprKind {
+	literal
+	path
+	call
+	binary
+}
+
+struct RsExpr {
+mut:
+	kind   RsExprKind
+	text   string
+	op     string
+	is_int bool
+	args   []&RsExpr
+	left   &RsExpr = unsafe { nil }
+	right  &RsExpr = unsafe { nil }
+}
+
+enum RsStmtKind {
+	let_
+	var_
+	assign
+	return_
+}
+
+struct RsStmt {
+mut:
+	kind   RsStmtKind
+	name   string
+	typ    RsType
+	target string
+	expr   &RsExpr = unsafe { nil }
+	line   int
+}
+
+struct RsFn {
+mut:
+	stage      string
+	name       string
+	param      string
+	param_type RsType
+	ret_attrs  []string
+	ret_type   RsType
+	body       []RsStmt
+}
+
+struct RsStructDecl {
+mut:
+	name   string
+	fields []RsField
+}
+
+struct RsProgram {
+mut:
+	structs []RsStructDecl
+	fns     []RsFn
+}
+
+// compile_rasm lowers a Tier-1 RS source string to WGSL. Only ShaderLang.wgsl
+// is implemented in this increment; every error includes a line and column.
+pub fn compile_rasm(src string, target ShaderLang) !string {
+	if target != .wgsl {
+		return error('rasm: only the WGSL target is implemented')
+	}
+	toks := lex_rs(src) or { return error('${err}') }
+	mut p := RsParser{ toks: toks }
+	prog := p.parse_program() or { return error('${err}') }
+	return emit_wgsl(&prog)
+}
+
+fn is_alpha(c u8) bool {
+	return (c >= u8(97) && c <= u8(122)) || (c >= u8(65) && c <= u8(90)) || c == u8(95)
+}
+
+fn is_digit(c u8) bool {
+	return c >= u8(48) && c <= u8(57)
+}
+
+fn lex_rs(src string) ![]RsToken {
+	mut toks := []RsToken{}
+	b := src.bytes()
+	mut i := 0
+	mut line := 1
+	mut col := 1
+	for i < b.len {
+		c := b[i]
+		if c == u8(10) {
+			line++
+			col = 1
+			i++
+			continue
+		}
+		if c == u8(32) || c == u8(9) || c == u8(13) {
+			i++
+			col++
+			continue
+		}
+		if c == u8(47) && i + 1 < b.len && b[i + 1] == u8(47) {
+			for i < b.len && b[i] != u8(10) {
+				i++
+			}
+			continue
+		}
+		start := i
+		start_col := col
+		if is_alpha(c) || c == u8(64) {
+			if c == u8(64) {
+				i++
+			}
+			for i < b.len && (is_alpha(b[i]) || is_digit(b[i]) || b[i] == u8(95)) {
+				i++
+			}
+			kind := if b[start] == u8(64) { RsTokKind.annotation } else { RsTokKind.ident }
+			toks << RsToken{ kind: kind, text: src[start..i], line: line, col: start_col }
+			col += i - start
+			continue
+		}
+		if is_digit(c) {
+			for i < b.len && (is_digit(b[i]) || b[i] == u8(46)) {
+				i++
+			}
+			toks << RsToken{ kind: .number, text: src[start..i], line: line, col: start_col }
+			col += i - start
+			continue
+		}
+		if c == u8(45) && i + 1 < b.len && b[i + 1] == u8(62) {
+			toks << RsToken{ kind: .punct, text: '->', line: line, col: start_col }
+			i += 2
+			col += 2
+			continue
+		}
+		if c == u8(123) || c == u8(125) || c == u8(40) || c == u8(41) || c == u8(60)
+			|| c == u8(62) || c == u8(44) || c == u8(59) || c == u8(58) || c == u8(61)
+			|| c == u8(46) || c == u8(43) || c == u8(45) || c == u8(42) || c == u8(47) {
+			toks << RsToken{ kind: .punct, text: src[start..start + 1], line: line, col: start_col }
+			i++
+			col++
+			continue
+		}
+		return error('rasm: line ${line}, col ${col}: unexpected character')
+	}
+	toks << RsToken{ kind: .eof, text: '', line: line, col: col }
+	return toks
+}
+
+struct RsParser {
+mut:
+	toks    []RsToken
+	pos     int
+	structs map[string][]RsField
+	types   map[string]bool
+}
+
+fn (p &RsParser) peek() RsToken {
+	return p.toks[p.pos]
+}
+
+fn (mut p RsParser) advance() RsToken {
+	t := p.toks[p.pos]
+	if p.pos + 1 < p.toks.len {
+		p.pos++
+	}
+	return t
+}
+
+fn (p &RsParser) fail(msg string) string {
+	t := p.peek()
+	return 'rasm: line ${t.line}, col ${t.col}: ${msg}'
+}
+
+fn (mut p RsParser) expect(text string) !RsToken {
+	t := p.peek()
+	if t.text != text {
+		return error(p.fail('expected `${text}`, found `${t.text}`'))
+	}
+	return p.advance()
+}
+
+fn (mut p RsParser) parse_type() !RsType {
+	t := p.peek()
+	if t.kind != .ident {
+		return error(p.fail('expected a type name'))
+	}
+	name := p.advance().text
+	mut elem := ''
+	if p.peek().text == '<' {
+		p.advance()
+		elem_t := p.peek()
+		if elem_t.kind != .ident {
+			return error(p.fail('expected an element type'))
+		}
+		elem = p.advance().text
+		p.expect('>') or { return err }
+	}
+	if !p.types[name] && name !in p.structs {
+		return error('rasm: line ${t.line}, col ${t.col}: unknown type `${name}`')
+	}
+	return RsType{ name: name, elem: elem }
+}
+
+fn (mut p RsParser) parse_program() !RsProgram {
+	mut prog := RsProgram{}
+	p.types = {
+		'f32':  true
+		'i32':  true
+		'u32':  true
+		'bool': true
+		'vec2': true
+		'vec3': true
+		'vec4': true
+		'mat2': true
+		'mat3': true
+		'mat4': true
+	}
+	for p.peek().kind != .eof {
+		if p.peek().text == 'struct' {
+			mut s := RsStructDecl{}
+			p.advance()
+			name_t := p.peek()
+			if name_t.kind != .ident {
+				return error(p.fail('expected a struct name'))
+			}
+			s.name = p.advance().text
+			p.structs[s.name] = []RsField{}
+			p.expect('{') or { return err }
+			for p.peek().text != '}' {
+				if p.peek().kind == .eof {
+					return error(p.fail('unterminated struct'))
+				}
+				field := p.parse_field() or { return err }
+				p.structs[s.name] << field
+				s.fields << field
+				if p.peek().text == ';' {
+					p.advance()
+				}
+			}
+			p.expect('}') or { return err }
+			prog.structs << s
+		} else if p.peek().kind == .annotation || p.peek().text == 'fn' {
+			prog.fns << p.parse_fn() or { return err }
+		} else {
+			return error(p.fail('expected `struct` or `fn`'))
+		}
+	}
+	return prog
+}
+
+// parse_annotation consumes an @name or @name(arg) token and returns its full text.
+fn (mut p RsParser) parse_annotation() string {
+	mut text := p.advance().text
+	if p.peek().text == '(' {
+		p.advance()
+		text += '('
+		for p.peek().text != ')' && p.peek().kind != .eof {
+			text += p.advance().text
+		}
+		p.expect(')') or { return text + ')' }
+		text += ')'
+	}
+	return text
+}
+
+fn (mut p RsParser) parse_field() !RsField {
+	mut attrs := []string{}
+	for p.peek().kind == .annotation {
+		attrs << p.parse_annotation()
+	}
+	name_t := p.peek()
+	if name_t.kind != .ident {
+		return error(p.fail('expected a field name'))
+	}
+	name := p.advance().text
+	p.expect(':') or { return err }
+	typ := p.parse_type() or { return err }
+	return RsField{ attrs: attrs, name: name, typ: typ }
+}
+
+fn (mut p RsParser) parse_fn() !RsFn {
+	mut f := RsFn{}
+	mut stage := ''
+	for p.peek().kind == .annotation {
+		a := p.parse_annotation()
+		if a == '@vertex' || a == '@fragment' {
+			stage = a[1..]
+		}
+	}
+	if stage == '' {
+		return error(p.fail('a function needs @vertex or @fragment'))
+	}
+	f.stage = stage
+	p.expect('fn') or { return err }
+	name_t := p.peek()
+	if name_t.kind != .ident {
+		return error(p.fail('expected a function name'))
+	}
+	f.name = p.advance().text
+	p.expect('(') or { return err }
+	param_t := p.peek()
+	if param_t.kind != .ident {
+		return error(p.fail('expected a parameter name'))
+	}
+	f.param = p.advance().text
+	p.expect(':') or { return err }
+	f.param_type = p.parse_type() or { return err }
+	p.expect(')') or { return err }
+	p.expect('->') or { return err }
+	if p.peek().kind == .annotation {
+		f.ret_attrs << p.parse_annotation()
+	}
+	f.ret_type = p.parse_type() or { return err }
+	p.expect('{') or { return err }
+	for p.peek().text != '}' {
+		if p.peek().kind == .eof {
+			return error(p.fail('unterminated function body'))
+		}
+		f.body << p.parse_stmt() or { return err }
+	}
+	p.expect('}') or { return err }
+	return f
+}
+
+fn (mut p RsParser) parse_stmt() !RsStmt {
+	mut s := RsStmt{ line: p.peek().line }
+	if p.peek().text == 'return' {
+		p.advance()
+		s.kind = .return_
+		s.expr = p.parse_expr() or { return err }
+		return s
+	}
+	if p.peek().text == 'let' || p.peek().text == 'mut' {
+		is_var := p.advance().text == 'mut'
+		s.kind = if is_var { .var_ } else { .let_ }
+		name_t := p.peek()
+		if name_t.kind != .ident {
+			return error(p.fail('expected a variable name'))
+		}
+		s.name = p.advance().text
+		p.expect(':') or { return err }
+		s.typ = p.parse_type() or { return err }
+		if p.peek().text == '=' {
+			p.advance()
+			s.expr = p.parse_expr() or { return err }
+			check_assignment(s.name, s.typ, s.expr, name_t.line) or { return err }
+		}
+		return s
+	}
+	// assignment: target = expr
+	target_t := p.peek()
+	if target_t.kind != .ident {
+		return error(p.fail('expected a statement'))
+	}
+	mut target := p.advance().text
+	for p.peek().text == '.' {
+		p.advance()
+		part := p.peek()
+		if part.kind != .ident {
+			return error(p.fail('expected a member name'))
+		}
+		target += '.' + p.advance().text
+	}
+	p.expect('=') or { return err }
+	s.kind = .assign
+	s.target = target
+	s.expr = p.parse_expr() or { return err }
+	return s
+}
+
+fn check_assignment(name string, typ RsType, expr &RsExpr, line int) ! {
+	if typ.name == 'f32' && expr.kind == .literal && expr.is_int {
+		return error('rasm: line ${line}: implicit conversion of integer literal to f32 for `${name}`')
+	}
+}
+
+fn (mut p RsParser) parse_expr() !&RsExpr {
+	return p.parse_additive() or { return err }
+}
+
+fn (mut p RsParser) parse_additive() !&RsExpr {
+	mut left := p.parse_multiplicative() or { return err }
+	for p.peek().text == '+' || p.peek().text == '-' {
+		op := p.advance().text
+		right := p.parse_multiplicative() or { return err }
+		mut node := &RsExpr{ kind: .binary, op: op }
+		node.left = left
+		node.right = right
+		left = node
+	}
+	return left
+}
+
+fn (mut p RsParser) parse_multiplicative() !&RsExpr {
+	mut left := p.parse_primary() or { return err }
+	for p.peek().text == '*' || p.peek().text == '/' {
+		op := p.advance().text
+		right := p.parse_primary() or { return err }
+		mut node := &RsExpr{ kind: .binary, op: op }
+		node.left = left
+		node.right = right
+		left = node
+	}
+	return left
+}
+
+fn (mut p RsParser) parse_primary() !&RsExpr {
+	t := p.peek()
+	if t.kind == .number {
+		p.advance()
+		return &RsExpr{ kind: .literal, text: t.text, is_int: !t.text.contains('.') }
+	}
+	if t.kind == .ident {
+		p.advance()
+		mut path := t.text
+		for p.peek().text == '.' {
+			p.advance()
+			part := p.peek()
+			if part.kind != .ident {
+				return error(p.fail('expected a member name'))
+			}
+			path += '.' + p.advance().text
+		}
+		if p.peek().text == '(' {
+			p.advance()
+			mut args := []&RsExpr{}
+			for p.peek().text != ')' {
+				args << p.parse_expr() or { return err }
+				if p.peek().text == ',' {
+					p.advance()
+				} else {
+					break
+				}
+			}
+			p.expect(')') or { return err }
+			return &RsExpr{ kind: .call, text: path, args: args }
+		}
+		return &RsExpr{ kind: .path, text: path }
+	}
+	if t.text == '(' {
+		p.advance()
+		e := p.parse_expr() or { return err }
+		p.expect(')') or { return err }
+		return e
+	}
+	return error(p.fail('expected an expression'))
+}
+
+fn emit_expr(e &RsExpr) string {
+	match e.kind {
+		.literal, .path {
+			return e.text
+		}
+		.call {
+			mut name := e.text
+			if name.starts_with('vec') && !name.contains('<') {
+				name += '<f32>'
+			}
+			mut args := []string{}
+			for a in e.args {
+				args << emit_expr(a)
+			}
+			return '${name}(${args.join(', ')})'
+		}
+		.binary {
+			return '${emit_expr(e.left)} ${e.op} ${emit_expr(e.right)}'
+		}
+	}
+	return ''
+}
+
+fn emit_wgsl(prog &RsProgram) !string {
+	mut out := ''
+	for s in prog.structs {
+		out += 'struct ${s.name} {\n'
+		mut location := 0
+		for f in s.fields {
+			mut attrs := f.attrs.clone()
+			if attrs.len == 0 {
+				attrs << '@location(${location})'
+			}
+			location++
+			for a in attrs {
+				out += '  ${a} '
+			}
+			out += '${f.name}: ${type_str(f.typ)},\n'
+		}
+		out += '}\n\n'
+	}
+	for f in prog.fns {
+		out += '@${f.stage}\n'
+		out += 'fn ${f.name}(${f.param}: ${type_str(f.param_type)}) -> '
+		for a in f.ret_attrs {
+			out += '${a} '
+		}
+		out += '${type_str(f.ret_type)} {\n'
+		for s in f.body {
+			match s.kind {
+				.let_, .var_ {
+					kw := if s.kind == .var_ { 'var' } else { 'let' }
+					out += '  ${kw} ${s.name}: ${type_str(s.typ)}'
+					if !isnil(s.expr) {
+						out += ' = ${emit_expr(s.expr)}'
+					}
+					out += ';\n'
+				}
+				.assign {
+					out += '  ${s.target} = ${emit_expr(s.expr)};\n'
+				}
+				.return_ {
+					out += '  return ${emit_expr(s.expr)};\n'
+				}
+			}
+		}
+		out += '}\n\n'
+	}
+	// blocks end with a blank line; the final one is a single newline
+	if out.len > 0 && out[out.len - 1] == u8(10) {
+		return out[0..out.len - 1]
+	}
+	return out
+}
+
+fn type_str(t RsType) string {
+	if t.elem != '' {
+		return '${t.name}<${t.elem}>'
+	}
+	return t.name
+}
