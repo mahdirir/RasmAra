@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.0.27] - 2026-11-29
+
+### Changed
+- Deferred IBL no longer samples a raw equirectangular texture: `render/ibl.v`
+  convolves HDR data on the CPU into a diffuse irradiance cubemap (16²) and a
+  5-mip roughness-prefiltered specular cubemap (32²), sampled with
+  `textureLod`. Generated skies and loaded .hdr files both use this path.
+- Fixed sokol-shdc's actual image bind slots for the lighting shader (cubemaps
+  at 0/1, G-buffer textures at 2/3/4) and cubemap mip-major data ordering;
+  verified with a file logger (zero validation errors) and no assert dialog.
+
 ## [0.0.26] - 2026-11-28
 
 ### Added

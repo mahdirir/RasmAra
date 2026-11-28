@@ -66,7 +66,7 @@ mut:
 	normal_img       gfx.Image
 	world_img        gfx.Image
 	depth_img        gfx.Image
-	env_img          gfx.Image
+	ibl              IblMaps
 	w                int
 	h                int
 	ready            bool
@@ -144,7 +144,8 @@ pub fn (mut d DeferredRenderer) ensure(w int, h int) {
 	smp.wrap_u = .clamp_to_edge
 	smp.wrap_v = .clamp_to_edge
 	d.sampler = gfx.make_sampler(&smp)
-	d.env_img = make_env_image()
+	env := make_env_data()
+	d.ibl = make_ibl_maps(&env) or { panic(err.msg()) }
 
 	d.w = w
 	d.h = h
@@ -161,7 +162,7 @@ pub fn (mut d DeferredRenderer) destroy() {
 	gfx.destroy_image(d.normal_img)
 	gfx.destroy_image(d.world_img)
 	gfx.destroy_image(d.depth_img)
-	gfx.destroy_image(d.env_img)
+	d.ibl.destroy()
 	gfx.destroy_sampler(d.sampler)
 	gfx.destroy_pipeline(d.gbuf_pipeline)
 	gfx.destroy_pipeline(d.light_pipeline)
@@ -179,24 +180,9 @@ pub fn (mut d DeferredRenderer) set_env_hdr(path string) ! {
 		return error('deferred renderer is not ready')
 	}
 	hdr := asset.load_hdr(path) or { return error('deferred IBL: ${err}') }
-	n := hdr.width * hdr.height
-	mut data := []u16{len: n * 4}
-	for i in 0 .. n {
-		data[i * 4] = C.rasmara_f32_to_f16(hdr.pixels[i * 3])
-		data[i * 4 + 1] = C.rasmara_f32_to_f16(hdr.pixels[i * 3 + 1])
-		data[i * 4 + 2] = C.rasmara_f32_to_f16(hdr.pixels[i * 3 + 2])
-		data[i * 4 + 3] = C.rasmara_f32_to_f16(1.0)
-	}
-	mut desc := gfx.ImageDesc{}
-	unsafe { vmemset(&desc, 0, int(sizeof(desc))) }
-	desc.width = hdr.width
-	desc.height = hdr.height
-	desc.pixel_format = .rgba16f
-	desc.data.subimage[0][0] = gfx.Range{ ptr: data.data, size: uint(data.len * 2) }
-	desc.label = c'deferred-env-hdr'
-	new_img := gfx.make_image(&desc)
-	gfx.destroy_image(d.env_img)
-	d.env_img = new_img
+	new_maps := make_ibl_maps(&hdr) or { return error('deferred IBL: ${err}') }
+	d.ibl.destroy()
+	d.ibl = new_maps
 }
 
 // render_gbuffer renders scene geometry into the G-buffer; it begins and ends
@@ -272,13 +258,17 @@ pub fn (d &DeferredRenderer) render_lights(s &scene.Scene) {
 
 	mut bind := gfx.Bindings{}
 	unsafe { vmemset(&bind, 0, int(sizeof(bind))) }
-	bind.fs.images[0] = d.albedo_img
-	bind.fs.images[1] = d.normal_img
-	bind.fs.images[2] = d.world_img
-	for i in 0 .. 4 {
+	// slots assigned by sokol-shdc: 0/1 = cubemaps, 2/3/4 = G-buffer textures
+	bind.fs.images[0] = d.ibl.irradiance
+	bind.fs.images[1] = d.ibl.prefiltered
+	bind.fs.images[2] = d.albedo_img
+	bind.fs.images[3] = d.normal_img
+	bind.fs.images[4] = d.world_img
+	bind.fs.samplers[0] = d.ibl.sampler
+	bind.fs.samplers[1] = d.ibl.sampler
+	for i in 2 .. 5 {
 		bind.fs.samplers[i] = d.sampler
 	}
-	bind.fs.images[3] = d.env_img
 
 	cam := s.camera
 	mut fs := C.dlight_lfs_params_t{}
@@ -322,13 +312,13 @@ pub fn (d &DeferredRenderer) render_lights(s &scene.Scene) {
 	gfx.draw(0, 3, 1)
 }
 
-// make_env_image builds a small equirectangular RGBA16F environment map: a
-// sky/ground gradient plus an HDR sun spot. Generated once at startup, so IBL
-// needs no external HDR asset; f32 values are converted to half floats.
-fn make_env_image() gfx.Image {
+// make_env_data builds a small equirectangular HDR image (linear float RGB):
+// a sky/ground gradient plus a sun spot. It feeds the CPU IBL prefilter and
+// needs no external HDR asset.
+fn make_env_data() asset.HdrImage {
 	w := 128
 	h := 64
-	mut data := []u16{len: w * h * 4}
+	mut data := []f32{len: w * h * 3}
 	ground := [f64(0.10), 0.09, 0.08]
 	horizon := [f64(0.55), 0.62, 0.72]
 	zenith := [f64(0.16), 0.30, 0.56]
@@ -345,26 +335,18 @@ fn make_env_image() gfx.Image {
 			// sun direction (0.4, 0.7, 0.2) normalized
 			dot := dx * 0.4588 + dy * 0.8029 + dz * 0.2294
 			sun := if dot > 0.0 { math.pow(dot, 64.0) * 6.0 } else { 0.0 }
-			base := (y * w + x) * 4
+			base := (y * w + x) * 3
 			for c in 0 .. 3 {
 				sky := if dy < 0.0 {
 					ground[c] + (horizon[c] - ground[c]) * t
 				} else {
 					horizon[c] + (zenith[c] - horizon[c]) * t
 				}
-				data[base + c] = C.rasmara_f32_to_f16(f32(sky + sun))
+				data[base + c] = f32(sky + sun)
 			}
-			data[base + 3] = C.rasmara_f32_to_f16(1.0)
 		}
 	}
-	mut desc := gfx.ImageDesc{}
-	unsafe { vmemset(&desc, 0, int(sizeof(desc))) }
-	desc.width = w
-	desc.height = h
-	desc.pixel_format = .rgba16f
-	desc.data.subimage[0][0] = gfx.Range{ ptr: data.data, size: uint(data.len * 2) }
-	desc.label = c'deferred-env'
-	return gfx.make_image(&desc)
+	return asset.HdrImage{ width: w, height: h, pixels: data }
 }
 
 fn make_deferred_target(w int, h int, pf gfx.PixelFormat, label &u8) gfx.Image {

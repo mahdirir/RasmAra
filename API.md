@@ -61,6 +61,8 @@ See SPEC.md for the contract and ROADMAP.md for status.
   `render_gbuffer(s, aspect)` (owns its pass), `render_lights(s)` (call inside
   the swapchain pass), `set_env_hdr(path) !` (load a Radiance .hdr IBL map),
   `destroy()`
+- `render.ibl`: `IblMaps`, `make_ibl_maps(hdr) !IblMaps` — CPU-prefiltered
+  irradiance and roughness-mip cubemaps; `IblMaps.destroy()`
 - Shadowed PBR uses the shadow map's filterable `color_target` (depth in R)
   with 3x3 PCF; deferred lighting uses analytic sky IBL.
 

@@ -28,9 +28,11 @@ uniform texture2D normal_tex;
 uniform sampler normal_smp;
 uniform texture2D world_tex;
 uniform sampler world_smp;
-// slot 3: procedurally generated equirectangular environment map (IBL)
-uniform texture2D env_tex;
-uniform sampler env_smp;
+// slots 3/4: prefiltered environment cubemaps (diffuse irradiance + roughness mips)
+uniform textureCube irradiance_tex;
+uniform sampler irradiance_smp;
+uniform textureCube prefiltered_tex;
+uniform sampler prefiltered_smp;
 
 layout(location=0) out vec4 frag_color;
 
@@ -59,12 +61,15 @@ vec3 fresnel_schlick(float cos_theta, vec3 f0) {
     return f0 + (1.0 - f0) * pow(1.0 - cos_theta, 5.0);
 }
 
-// Sample the equirectangular environment map for IBL. The map is generated on
-// the CPU in render/deferred.v (no external HDR asset needed).
-vec3 env_color(vec3 dir) {
-    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
-    float v = acos(clamp(dir.y, -1.0, 1.0)) / PI;
-    return texture(sampler2D(env_tex, env_smp), vec2(u, v)).rgb;
+// Sample the prefiltered cubemaps generated on the CPU by render/ibl.v.
+const float IBL_MAX_MIP = 4.0;
+
+vec3 env_irradiance(vec3 dir) {
+    return texture(samplerCube(irradiance_tex, irradiance_smp), dir).rgb;
+}
+
+vec3 env_prefiltered(vec3 dir, float roughness) {
+    return textureLod(samplerCube(prefiltered_tex, prefiltered_smp), dir, roughness * IBL_MAX_MIP).rgb;
 }
 
 void main() {
@@ -114,15 +119,15 @@ void main() {
         Lo += (kD * albedo / PI + specular) * radiance * ndl;
     }
 
-    // IBL: cosine-lobe irradiance for diffuse, Fresnel-weighted reflection
-    // for specular. Roughness blurs the reflection by tilting it toward n.
-    vec3 irradiance = env_color(n) * 0.6;
-    vec3 reflected = normalize(mix(n, reflect(-v, n), 1.0 - roughness * 0.85));
+    // IBL: convolved irradiance cubemap for diffuse, prefiltered specular
+    // cubemap selected by roughness, Fresnel-weighted.
+    vec3 diffuse_env = env_irradiance(n);
+    vec3 reflected = reflect(-v, n);
     vec3 f_ibl = fresnel_schlick(ndv, f0);
     vec3 kd_ibl = (vec3(1.0) - f_ibl) * (1.0 - metallic);
-    vec3 specular_ibl = env_color(reflected) * f_ibl * (1.0 - roughness * 0.7);
+    vec3 specular_ibl = env_prefiltered(reflected, roughness) * f_ibl;
     vec3 color = ambient * albedo * ao
-               + kd_ibl * irradiance * albedo * ao
+               + kd_ibl * diffuse_env * albedo * ao
                + specular_ibl * ao
                + Lo;
     color = color / (color + vec3(1.0));

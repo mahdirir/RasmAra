@@ -21,8 +21,9 @@ Phases are sequential; each must ship a usable increment before the next starts.
   ("unsupported target OS"), while the experimental `-b wasm` SSA backend
   cannot link the C libraries (sokol) the renderer is built on. Emscripten
   7.0.1 is installed locally; revisit when V supports an Emscripten C target.
-- Shading: shadowed forward PBR and deferred PBR with a generated HDR
-  equirectangular IBL map are shipped; prefiltered cubemap environments remain.
+- Shading: shadowed forward PBR and deferred PBR with CPU-prefiltered IBL
+  cubemaps (diffuse irradiance + roughness mips) from generated or .hdr
+  equirectangular environments are shipped.
 - P6: `VulkanBackend` creates a real native Vulkan device with
   `-d vulkan_native` (vsl.vulkan). A full offscreen Vulkan render pass,
   pipeline, draw, readback and pixel assert runs through the library API

@@ -46,18 +46,20 @@ fn test_shadow_map_exposes_filterable_depth_target() {
 	assert pbr.contains('sm.color_target'), 'PBR shadow pass must sample the filterable depth target'
 }
 
-// Deferred IBL samples a generated equirectangular environment map for
-// diffuse irradiance and Fresnel-weighted specular reflections.
+// Deferred IBL samples prefiltered cubemaps: convolved irradiance for diffuse
+// and roughness-selected mips for specular.
 fn test_deferred_lighting_has_ibl() {
 	src := read_src('shader/glsl/deferred_light.glsl')
-	assert src.contains('uniform texture2D env_tex;'), 'deferred lighting needs an environment map'
-	assert src.contains('vec3 env_color('), 'missing equirectangular environment sampling'
-	assert src.contains('vec3 irradiance = env_color(n)'), 'missing IBL diffuse irradiance'
-	assert src.contains('vec3 specular_ibl = env_color(reflected)'), 'missing IBL specular reflection'
+	assert src.contains('uniform textureCube irradiance_tex;'), 'missing irradiance cubemap'
+	assert src.contains('uniform textureCube prefiltered_tex;'), 'missing prefiltered cubemap'
+	assert src.contains('env_irradiance(n)'), 'missing IBL diffuse irradiance'
+	assert src.contains('env_prefiltered(reflected, roughness)'), 'missing roughness-filtered specular'
 	deferred := read_src('render/deferred.v')
-	assert deferred.contains('make_env_image()'), 'the environment map must be generated at runtime'
-	assert deferred.contains('rasmara_f32_to_f16'), 'HDR image data needs f32->f16 conversion'
-	assert deferred.contains('desc.pixel_format = .rgba16f'), 'IBL environment map should be HDR'
+	assert deferred.contains('make_ibl_maps('), 'IBL cubemaps must be generated at runtime'
+	ibl := read_src('render/ibl.v')
+	assert ibl.contains('desc.type = .cube'), 'IBL targets must be cubemaps'
+	assert ibl.contains('desc.num_mipmaps = mips'), 'specular cubemap needs roughness mips'
+	assert ibl.contains('faces[mip * 6 + face]'), 'cubemap data must be mip-major'
 }
 
 // One shader/pipeline/image per frame exhausts sokol's finite pools; every
