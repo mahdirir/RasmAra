@@ -192,6 +192,8 @@ mut:
 	types          map[string]bool
 	vars           map[string]RsType
 	current_struct string
+	locations      []int
+	fn_names       map[string]bool
 }
 
 fn (p &RsParser) peek() RsToken {
@@ -246,6 +248,7 @@ fn (mut p RsParser) parse_type() !RsType {
 
 fn (mut p RsParser) parse_program() !RsProgram {
 	mut prog := RsProgram{}
+	p.fn_names = {}
 	p.types = {
 		'f32':  true
 		'i32':  true
@@ -272,6 +275,7 @@ fn (mut p RsParser) parse_program() !RsProgram {
 			}
 			p.structs[s.name] = []RsField{}
 			p.current_struct = s.name
+			p.locations = []int{}
 			p.expect('{') or { return err }
 			for p.peek().text != '}' {
 				if p.peek().kind == .eof {
@@ -287,7 +291,13 @@ fn (mut p RsParser) parse_program() !RsProgram {
 			p.expect('}') or { return err }
 			prog.structs << s
 		} else if p.peek().kind == .annotation || p.peek().text == 'fn' {
-			prog.fns << p.parse_fn() or { return err }
+			name_t := p.peek()
+			f := p.parse_fn() or { return err }
+			if f.name in p.fn_names {
+				return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate function `${f.name}`')
+			}
+			p.fn_names[f.name] = true
+			prog.fns << f
 		} else {
 			return error(p.fail('expected `struct` or `fn`'))
 		}
@@ -324,11 +334,21 @@ fn (mut p RsParser) parse_annotation() !string {
 		p.expect(')') or { return err }
 		text += '(${args.join(',')})'
 	}
-	if text.starts_with('@location') && (args.len != 1 || !all_digits(args[0])) {
+	name := text.split('(')[0]
+	if !(name in ['@vertex', '@fragment', '@location', '@builtin']) {
+		return error('rasm: line ${t.line}, col ${t.col}: unknown attribute `${name}`')
+	}
+	if name == '@location' && (args.len != 1 || !all_digits(args[0])) {
 		return error('rasm: line ${t.line}, col ${t.col}: @location needs one non-negative integer')
 	}
-	if text.starts_with('@builtin') && (args.len != 1 || args[0].len == 0 || !is_alpha(args[0][0])) {
-		return error('rasm: line ${t.line}, col ${t.col}: @builtin needs one name')
+	if name == '@builtin' && (args.len != 1 || !(args[0] in [
+		'position',
+		'vertex_index',
+		'instance_index',
+		'front_facing',
+		'frag_depth',
+	])) {
+		return error('rasm: line ${t.line}, col ${t.col}: unknown @builtin name')
 	}
 	return text
 }
@@ -336,7 +356,15 @@ fn (mut p RsParser) parse_annotation() !string {
 fn (mut p RsParser) parse_field() !RsField {
 	mut attrs := []string{}
 	for p.peek().kind == .annotation {
-		attrs << p.parse_annotation() or { return err }
+		a := p.parse_annotation() or { return err }
+		if a.starts_with('@location(') {
+			loc := a['@location('.len..a.len - 1].int()
+			if loc in p.locations {
+				return error('rasm: line ${p.peek().line}, col ${p.peek().col}: duplicate @location(${loc})')
+			}
+			p.locations << loc
+		}
+		attrs << a
 	}
 	name_t := p.peek()
 	if name_t.kind != .ident {
@@ -380,6 +408,7 @@ fn (mut p RsParser) parse_fn() !RsFn {
 	f.param = p.advance().text
 	p.expect(':') or { return err }
 	f.param_type = p.parse_type() or { return err }
+	p.vars[f.param] = f.param_type
 	p.expect(')') or { return err }
 	p.expect('->') or { return err }
 	if p.peek().kind == .annotation {
@@ -447,31 +476,67 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 	s.kind = .assign
 	s.target = target
 	s.expr = p.parse_expr() or { return err }
-	base := target.split('.')[0]
+	parts := target.split('.')
+	base := parts[0]
 	if typ := p.vars[base] {
-		check_assignment(base, typ, s.expr, target_t.line, target_t.col) or { return err }
+		mut check_typ := typ
+		if parts.len > 1 && typ.name in p.structs {
+			for f in p.structs[typ.name] {
+				if f.name == parts[1] {
+					check_typ = f.typ
+				}
+			}
+		}
+		check_assignment(base, check_typ, s.expr, target_t.line, target_t.col) or { return err }
 	}
 	validate_expr(s.expr, target_t.line, target_t.col) or { return err }
 	return s
 }
 
+fn unwrap_group(expr &RsExpr) &RsExpr {
+	if expr.kind == .group {
+		return unwrap_group(expr.inner)
+	}
+	return expr
+}
+
 fn check_assignment(name string, typ RsType, expr &RsExpr, line int, col int) ! {
-	if typ.name == 'f32' && expr.kind == .literal && expr.is_int {
+	e := unwrap_group(expr)
+	if typ.name == 'f32' && e.kind == .literal && e.is_int {
 		return error('rasm: line ${line}, col ${col}: implicit conversion of integer literal to f32 for `${name}`')
 	}
-	if (typ.name == 'i32' || typ.name == 'u32') && expr.kind == .literal && !expr.is_int {
+	if (typ.name == 'i32' || typ.name == 'u32') && e.kind == .literal && !e.is_int {
 		return error('rasm: line ${line}, col ${col}: implicit conversion of float literal to ${typ.name} for `${name}`')
 	}
 }
 
-// validate_expr rejects integer literals passed to vecN<f32> constructors;
-// those are implicit conversions the Tier-1 language does not allow.
-fn validate_expr(expr &RsExpr, line int, col int) ! {
-	if expr.kind == .call && expr.text.starts_with('vec') {
-		for a in expr.args {
-			if a.kind == .literal && a.is_int {
-				return error('rasm: line ${line}: implicit conversion of integer literal to f32 in `${expr.text}`')
+fn has_int_literal(expr &RsExpr) bool {
+	e := unwrap_group(expr)
+	if e.kind == .literal && e.is_int {
+		return true
+	}
+	if e.kind == .binary {
+		return has_int_literal(e.left) || has_int_literal(e.right)
+	}
+	if e.kind == .call {
+		for a in e.args {
+			if has_int_literal(a) {
+				return true
 			}
+		}
+	}
+	return false
+}
+
+// validate_expr rejects integer literals passed to vecN<f32> constructors,
+// including literals nested in parentheses, binary expressions or sub-calls.
+fn validate_expr(expr &RsExpr, line int, col int) ! {
+	if expr.kind == .call {
+		for a in expr.args {
+			if expr.text.starts_with('vec') && has_int_literal(a) {
+				return error('rasm: line ${line}, col ${col}: implicit conversion of integer literal to f32 in `${expr.text}`')
+			}
+			validate_expr(a, line, col) or { return err }
 		}
 	}
 	if expr.kind == .binary {

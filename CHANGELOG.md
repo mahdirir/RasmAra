@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.30] - 2026-11-29
+
+### Fixed (second adversarial review round)
+- Grouped literals no longer bypass conversion checks; nested group/binary
+  literals inside `vecN<f32>` constructors are rejected too.
+- Duplicate explicit `@location` values and duplicate function names are
+  rejected; typed function parameters' fields are checked on assignment.
+- Attribute names must be from the supported set (`@vertex`, `@fragment`,
+  `@location`, `@builtin`) and `@builtin` arguments are checked.
+- The vec-constructor diagnostic now carries a column, like other source
+  errors; the location-argument test now asserts a real rejection.
+
 ## [0.0.29] - 2026-11-29
 
 ### Fixed (adversarial review of 0.0.28)
