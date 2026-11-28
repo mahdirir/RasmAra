@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.16] - 2026-11-28
+
+### Added
+- Deferred IBL: analytic sky gradient drives diffuse irradiance and Fresnel-
+  weighted specular reflections (roughness blurs the reflection by tilting it
+  toward the normal). No HDR cubemap/prefiltered environment yet.
+- `tests/render_pipeline_test.v` guards the IBL shader path.
+
 ## [0.0.15] - 2026-11-28
 
 ### Fixed
