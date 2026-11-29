@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.31] - 2026-11-29
+
+### Fixed (third adversarial review round)
+- Builtin whitelist expanded to the WGSL vertex/fragment builtins used by the
+  language (sample_index, sample_mask, sample_position, frag_coord added).
+- Parser variable table is reset per function; undeclared, duplicate and
+  shadowing locals are rejected, and unknown fields / scalar→vector field
+  assignments are diagnosed.
+- Integer literals composed by binary operators are checked against f32
+  targets; returned literals are checked against the declared return type.
+- Stage attributes take no arguments and cannot appear on struct fields;
+  `@location` values must be normal decimal integers in range.
+- A struct may not shadow a builtin type name (e.g. `struct f32`).
+
 ## [0.0.30] - 2026-11-29
 
 ### Fixed (second adversarial review round)

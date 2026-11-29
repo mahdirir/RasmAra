@@ -194,6 +194,7 @@ mut:
 	current_struct string
 	locations      []int
 	fn_names       map[string]bool
+	current_ret    RsType
 }
 
 fn (p &RsParser) peek() RsToken {
@@ -270,6 +271,9 @@ fn (mut p RsParser) parse_program() !RsProgram {
 				return error(p.fail('expected a struct name'))
 			}
 			s.name = p.advance().text
+			if p.types[s.name] {
+				return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate builtin type `${s.name}`')
+			}
 			if s.name in p.structs {
 				return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate struct `${s.name}`')
 			}
@@ -347,8 +351,23 @@ fn (mut p RsParser) parse_annotation() !string {
 		'instance_index',
 		'front_facing',
 		'frag_depth',
+		'sample_index',
+		'sample_mask',
+		'sample_position',
+		'frag_coord',
 	])) {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown @builtin name')
+	}
+	if (name == '@vertex' || name == '@fragment') && args.len > 0 {
+		return error('rasm: line ${t.line}, col ${t.col}: ${name} takes no arguments')
+	}
+	if name == '@location' && args.len == 1 {
+		if args[0].len > 1 && args[0][0] == u8(48) {
+			return error('rasm: line ${t.line}, col ${t.col}: malformed @location value')
+		}
+		if args[0].len > 5 || args[0].int() > 65535 {
+			return error('rasm: line ${t.line}, col ${t.col}: @location out of range')
+		}
 	}
 	return text
 }
@@ -365,6 +384,12 @@ fn (mut p RsParser) parse_field() !RsField {
 			p.locations << loc
 		}
 		attrs << a
+	}
+	for a in attrs {
+		n := a.split('(')[0]
+		if n == '@vertex' || n == '@fragment' {
+			return error('rasm: line ${p.peek().line}, col ${p.peek().col}: ${n} is only valid on functions')
+		}
 	}
 	name_t := p.peek()
 	if name_t.kind != .ident {
@@ -383,6 +408,7 @@ fn (mut p RsParser) parse_field() !RsField {
 
 fn (mut p RsParser) parse_fn() !RsFn {
 	mut f := RsFn{}
+	p.vars = {}
 	mut stage := ''
 	for p.peek().kind == .annotation {
 		a := p.parse_annotation() or { return err }
@@ -415,6 +441,7 @@ fn (mut p RsParser) parse_fn() !RsFn {
 		f.ret_attrs << p.parse_annotation() or { return err }
 	}
 	f.ret_type = p.parse_type() or { return err }
+	p.current_ret = f.ret_type
 	p.expect('{') or { return err }
 	for p.peek().text != '}' {
 		if p.peek().kind == .eof {
@@ -433,6 +460,7 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 		p.advance()
 		s.kind = .return_
 		s.expr = p.parse_expr() or { return err }
+		check_assignment('return', p.current_ret, s.expr, s.line, pos_t.col) or { return err }
 		validate_expr(s.expr, s.line, pos_t.col) or { return err }
 		return s
 	}
@@ -444,6 +472,9 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 			return error(p.fail('expected a variable name'))
 		}
 		s.name = p.advance().text
+		if s.name in p.vars {
+			return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate local `${s.name}`')
+		}
 		p.expect(':') or { return err }
 		s.typ = p.parse_type() or { return err }
 		if !is_var && p.peek().text != '=' {
@@ -478,17 +509,23 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 	s.expr = p.parse_expr() or { return err }
 	parts := target.split('.')
 	base := parts[0]
-	if typ := p.vars[base] {
-		mut check_typ := typ
-		if parts.len > 1 && typ.name in p.structs {
-			for f in p.structs[typ.name] {
-				if f.name == parts[1] {
-					check_typ = f.typ
-				}
+	typ := p.vars[base] or {
+		return error('rasm: line ${target_t.line}, col ${target_t.col}: undeclared `${base}`')
+	}
+	mut check_typ := typ
+	if parts.len > 1 && typ.name in p.structs {
+		mut found := false
+		for f in p.structs[typ.name] {
+			if f.name == parts[1] {
+				check_typ = f.typ
+				found = true
 			}
 		}
-		check_assignment(base, check_typ, s.expr, target_t.line, target_t.col) or { return err }
+		if !found {
+			return error('rasm: line ${target_t.line}, col ${target_t.col}: unknown field `${parts[1]}`')
+		}
 	}
+	check_assignment(base, check_typ, s.expr, target_t.line, target_t.col) or { return err }
 	validate_expr(s.expr, target_t.line, target_t.col) or { return err }
 	return s
 }
@@ -502,12 +539,33 @@ fn unwrap_group(expr &RsExpr) &RsExpr {
 
 fn check_assignment(name string, typ RsType, expr &RsExpr, line int, col int) ! {
 	e := unwrap_group(expr)
-	if typ.name == 'f32' && e.kind == .literal && e.is_int {
+	if typ.name.starts_with('vec') && e.kind == .literal {
+		return error('rasm: line ${line}, col ${col}: implicit conversion of scalar to ${typ.name} for `${name}`')
+	}
+	if typ.name == 'f32' && has_int_literal(expr) {
 		return error('rasm: line ${line}, col ${col}: implicit conversion of integer literal to f32 for `${name}`')
 	}
-	if (typ.name == 'i32' || typ.name == 'u32') && e.kind == .literal && !e.is_int {
+	if (typ.name == 'i32' || typ.name == 'u32') && has_float_literal(expr) {
 		return error('rasm: line ${line}, col ${col}: implicit conversion of float literal to ${typ.name} for `${name}`')
 	}
+}
+
+fn has_float_literal(expr &RsExpr) bool {
+	e := unwrap_group(expr)
+	if e.kind == .literal && !e.is_int {
+		return true
+	}
+	if e.kind == .binary {
+		return has_float_literal(e.left) || has_float_literal(e.right)
+	}
+	if e.kind == .call {
+		for a in e.args {
+			if has_float_literal(a) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 fn has_int_literal(expr &RsExpr) bool {
