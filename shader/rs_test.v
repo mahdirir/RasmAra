@@ -70,12 +70,12 @@ fn test_implicit_conversion_rejected() {
 	panic('expected an implicit-conversion error')
 }
 
-fn test_non_wgsl_target_rejected() {
-	msg := shader.compile_rasm(spec_example, .slang) or {
-		assert err.msg().contains('WGSL'), 'unexpected error: ${err.msg()}'
+fn test_unsupported_target_rejected() {
+	msg := shader.compile_rasm(spec_example, .glsl) or {
+		assert err.msg().contains('WGSL') && err.msg().contains('Slang'), 'unexpected error: ${err.msg()}'
 		return
 	}
-	panic('only the WGSL target is implemented in this increment: ${msg}')
+	panic('unsupported target was accepted: ${msg}')
 }
 
 fn test_lex_error_reports_position() {

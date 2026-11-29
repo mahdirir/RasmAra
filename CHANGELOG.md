@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.33] - 2026-11-29
+
+### Added (RS increment 2, brief approved before implementation)
+- `compile_rasm(src, .slang)` emits HLSL-like Slang (`floatN`, `SV_POSITION`,
+  `TEXCOORDn`, `[shader("vertex")]`) from the same RS AST as the WGSL target.
+- Braced `if`/`else` statements, comparison operators (`>`, `<`, `>=`, `<=`,
+  `==`, `!=`) and function-style explicit casts (`f32(x)`, `i32(x)`, `u32(x)`,
+  `bool(x)`), lowered by both emitters. Casts suppress implicit-conversion
+  checks; conditions must be bool.
+- `tools/verify_slang.v` compiles emitted Slang for both SPEC example entry
+  points and an if/else + casts shader with Vulkan SDK `slangc` (PASS here).
+
 ## [0.0.32] - 2026-11-29
 
 ### Fixed (fourth adversarial review round)

@@ -62,16 +62,20 @@ enum RsStmtKind {
 	var_
 	assign
 	return_
+	if_
 }
 
 struct RsStmt {
 mut:
-	kind   RsStmtKind
-	name   string
-	typ    RsType
-	target string
-	expr   &RsExpr = unsafe { nil }
-	line   int
+	kind      RsStmtKind
+	name      string
+	typ       RsType
+	target    string
+	expr      &RsExpr = unsafe { nil }
+	cond      &RsExpr = unsafe { nil }
+	then_body []RsStmt
+	else_body []RsStmt
+	line      int
 }
 
 struct RsFn {
@@ -97,15 +101,18 @@ mut:
 	fns     []RsFn
 }
 
-// compile_rasm lowers a Tier-1 RS source string to WGSL. Only ShaderLang.wgsl
-// is implemented in this increment; source errors include a line and column.
+// compile_rasm lowers a Tier-1 RS source string to WGSL or HLSL-like Slang.
+// Source errors include a line and column; target selection has no position.
 pub fn compile_rasm(src string, target ShaderLang) !string {
-	if target != .wgsl {
-		return error('rasm: only the WGSL target is implemented')
+	if target != .wgsl && target != .slang {
+		return error('rasm: only WGSL and Slang targets are implemented')
 	}
 	toks := lex_rs(src) or { return error('${err}') }
 	mut p := RsParser{ toks: toks }
 	prog := p.parse_program() or { return error('${err}') }
+	if target == .slang {
+		return emit_slang(&prog)
+	}
 	return emit_wgsl(&prog)
 }
 
@@ -170,9 +177,17 @@ fn lex_rs(src string) ![]RsToken {
 			col += 2
 			continue
 		}
+		if i + 1 < b.len && (c == u8(60) || c == u8(62) || c == u8(61) || c == u8(33))
+			&& b[i + 1] == u8(61) {
+			toks << RsToken{ kind: .punct, text: src[start..start + 2], line: line, col: start_col }
+			i += 2
+			col += 2
+			continue
+		}
 		if c == u8(123) || c == u8(125) || c == u8(40) || c == u8(41) || c == u8(60)
 			|| c == u8(62) || c == u8(44) || c == u8(59) || c == u8(58) || c == u8(61)
-			|| c == u8(46) || c == u8(43) || c == u8(45) || c == u8(42) || c == u8(47) {
+			|| c == u8(46) || c == u8(43) || c == u8(45) || c == u8(42) || c == u8(47)
+			|| c == u8(33) {
 			toks << RsToken{ kind: .punct, text: src[start..start + 1], line: line, col: start_col }
 			i++
 			col++
@@ -456,9 +471,51 @@ fn (mut p RsParser) parse_fn() !RsFn {
 	return f
 }
 
+fn (p &RsParser) check_bool_expr(expr &RsExpr, line int, col int) ! {
+	if expr.kind == .binary && expr.op in ['>', '<', '>=', '<=', '==', '!='] {
+		return
+	}
+	if expr.kind == .call && expr.text == 'bool' {
+		return
+	}
+	if expr.kind == .path {
+		t := resolve_path(p, expr.text.split('.'), line, col) or { return err }
+		if t.name == 'bool' {
+			return
+		}
+	}
+	return error('rasm: line ${line}, col ${col}: condition must be bool')
+}
+
+fn (mut p RsParser) parse_block() ![]RsStmt {
+	p.expect('{') or { return err }
+	mut body := []RsStmt{}
+	for p.peek().text != '}' {
+		if p.peek().kind == .eof {
+			return error(p.fail('unterminated block'))
+		}
+		body << p.parse_stmt() or { return err }
+	}
+	p.expect('}') or { return err }
+	return body
+}
+
 fn (mut p RsParser) parse_stmt() !RsStmt {
 	pos_t := p.peek()
 	mut s := RsStmt{ line: pos_t.line }
+	if p.peek().text == 'if' {
+		p.advance()
+		cond := p.parse_expr() or { return err }
+		p.check_bool_expr(cond, pos_t.line, pos_t.col) or { return err }
+		s.kind = .if_
+		s.cond = cond
+		s.then_body = p.parse_block() or { return err }
+		if p.peek().text == 'else' {
+			p.advance()
+			s.else_body = p.parse_block() or { return err }
+		}
+		return s
+	}
 	if p.peek().text == 'return' {
 		p.advance()
 		s.kind = .return_
@@ -602,6 +659,9 @@ fn check_assignment(name string, typ RsType, expr &RsExpr, line int, col int) ! 
 
 fn has_float_literal(expr &RsExpr) bool {
 	e := unwrap_group(expr)
+	if e.kind == .call && is_cast_name(e.text) {
+		return false // an explicit cast is not an implicit conversion
+	}
 	if e.kind == .literal && !e.is_int {
 		return true
 	}
@@ -618,8 +678,15 @@ fn has_float_literal(expr &RsExpr) bool {
 	return false
 }
 
+fn is_cast_name(name string) bool {
+	return name in ['f32', 'i32', 'u32', 'bool']
+}
+
 fn has_int_literal(expr &RsExpr) bool {
 	e := unwrap_group(expr)
+	if e.kind == .call && is_cast_name(e.text) {
+		return false // an explicit cast is not an implicit conversion
+	}
 	if e.kind == .literal && e.is_int {
 		return true
 	}
@@ -657,7 +724,20 @@ fn validate_expr(expr &RsExpr, line int, col int) ! {
 }
 
 fn (mut p RsParser) parse_expr() !&RsExpr {
-	return p.parse_additive() or { return err }
+	return p.parse_comparison() or { return err }
+}
+
+fn (mut p RsParser) parse_comparison() !&RsExpr {
+	mut left := p.parse_additive() or { return err }
+	for p.peek().text in ['>', '<', '>=', '<=', '==', '!='] {
+		op := p.advance().text
+		right := p.parse_additive() or { return err }
+		mut node := &RsExpr{ kind: .binary, op: op }
+		node.left = left
+		node.right = right
+		left = node
+	}
+	return left
 }
 
 fn (mut p RsParser) parse_additive() !&RsExpr {
@@ -728,30 +808,131 @@ fn (mut p RsParser) parse_primary() !&RsExpr {
 	return error(p.fail('expected an expression'))
 }
 
-fn emit_expr(e &RsExpr) string {
+fn slang_call_name(name string) string {
+	match name {
+		'f32' {
+			return 'float'
+		}
+		'i32' {
+			return 'int'
+		}
+		'u32' {
+			return 'uint'
+		}
+		'vec2' {
+			return 'float2'
+		}
+		'vec3' {
+			return 'float3'
+		}
+		'vec4' {
+			return 'float4'
+		}
+		'mat2' {
+			return 'float2x2'
+		}
+		'mat3' {
+			return 'float3x3'
+		}
+		'mat4' {
+			return 'float4x4'
+		}
+		else {}
+	}
+	return name
+}
+
+fn emit_expr_lang(e &RsExpr, slang bool) string {
 	match e.kind {
 		.literal, .path {
 			return e.text
 		}
 		.call {
 			mut name := e.text
-			if name.starts_with('vec') && !name.contains('<') {
+			if slang {
+				name = slang_call_name(name)
+			} else if name.starts_with('vec') && !name.contains('<') {
 				name += '<f32>'
 			}
 			mut args := []string{}
 			for a in e.args {
-				args << emit_expr(a)
+				args << emit_expr_lang(a, slang)
 			}
 			return '${name}(${args.join(', ')})'
 		}
 		.binary {
-			return '${emit_expr(e.left)} ${e.op} ${emit_expr(e.right)}'
+			return '${emit_expr_lang(e.left, slang)} ${e.op} ${emit_expr_lang(e.right, slang)}'
 		}
 		.group {
-			return '(${emit_expr(e.inner)})'
+			return '(${emit_expr_lang(e.inner, slang)})'
 		}
 	}
 	return ''
+}
+
+fn slang_type(t RsType) string {
+	if t.name.starts_with('vec') && t.name.len == 4 {
+		return 'float${t.name[3..4]}'
+	}
+	if t.name.starts_with('mat') && t.name.len == 4 {
+		d := t.name[3..4]
+		return 'float${d}x${d}'
+	}
+	match t.name {
+		'f32' {
+			return 'float'
+		}
+		'i32' {
+			return 'int'
+		}
+		'u32' {
+			return 'uint'
+		}
+		else {}
+	}
+	return t.name
+}
+
+fn emit_stmts(stmts []RsStmt, slang bool, indent string) string {
+	mut out := ''
+	for s in stmts {
+		match s.kind {
+			.if_ {
+				cond := emit_expr_lang(s.cond, slang)
+				if slang {
+					out += '${indent}if (${cond}) {\n'
+				} else {
+					out += '${indent}if ${cond} {\n'
+				}
+				out += emit_stmts(s.then_body, slang, indent + '  ')
+				if s.else_body.len > 0 {
+					out += '${indent}} else {\n'
+					out += emit_stmts(s.else_body, slang, indent + '  ')
+				}
+				out += '${indent}}\n'
+			}
+			.let_, .var_ {
+				typ := if slang { slang_type(s.typ) } else { type_str(s.typ) }
+				if slang {
+					out += '${indent}${typ} ${s.name}'
+				} else {
+					kw := if s.kind == .var_ { 'var' } else { 'let' }
+					out += '${indent}${kw} ${s.name}: ${typ}'
+				}
+				if !isnil(s.expr) {
+					out += ' = ${emit_expr_lang(s.expr, slang)}'
+				}
+				out += ';\n'
+			}
+			.assign {
+				out += '${indent}${s.target} = ${emit_expr_lang(s.expr, slang)};\n'
+			}
+			.return_ {
+				out += '${indent}return ${emit_expr_lang(s.expr, slang)};\n'
+			}
+		}
+	}
+	return out
 }
 
 fn emit_wgsl(prog &RsProgram) !string {
@@ -792,24 +973,7 @@ fn emit_wgsl(prog &RsProgram) !string {
 			out += '${a} '
 		}
 		out += '${type_str(f.ret_type)} {\n'
-		for s in f.body {
-			match s.kind {
-				.let_, .var_ {
-					kw := if s.kind == .var_ { 'var' } else { 'let' }
-					out += '  ${kw} ${s.name}: ${type_str(s.typ)}'
-					if !isnil(s.expr) {
-						out += ' = ${emit_expr(s.expr)}'
-					}
-					out += ';\n'
-				}
-				.assign {
-					out += '  ${s.target} = ${emit_expr(s.expr)};\n'
-				}
-				.return_ {
-					out += '  return ${emit_expr(s.expr)};\n'
-				}
-			}
-		}
+		out += emit_stmts(f.body, false, '  ')
 		out += '}\n\n'
 	}
 	// blocks end with a blank line; the final one is a single newline
@@ -824,4 +988,58 @@ fn type_str(t RsType) string {
 		return '${t.name}<${t.elem}>'
 	}
 	return t.name
+}
+
+fn slang_semantic(attr string, index int) string {
+	if attr == '@builtin(position)' {
+		return 'SV_POSITION'
+	}
+	if attr.starts_with('@location(') {
+		return 'TEXCOORD${attr['@location('.len..attr.len - 1]}'
+	}
+	return 'TEXCOORD${index}'
+}
+
+// emit_slang lowers the same AST to HLSL-like Slang source (the spelling used
+// by the Slang compiler), with semantics and entry-point attributes.
+fn emit_slang(prog &RsProgram) !string {
+	mut out := ''
+	for s in prog.structs {
+		out += 'struct ${s.name} {\n'
+		for i, f in s.fields {
+			mut semantic := ''
+			if f.attrs.len > 0 {
+				semantic = slang_semantic(f.attrs[0], i)
+			} else if f.name == 'position' {
+				semantic = 'POSITION'
+			} else {
+				semantic = 'TEXCOORD${i}'
+			}
+			out += '  ${slang_type(f.typ)} ${f.name} : ${semantic};\n'
+		}
+		out += '};\n\n'
+	}
+	for f in prog.fns {
+		out += '[shader("${f.stage}")]\n'
+		mut ret_semantic := ''
+		for a in f.ret_attrs {
+			if a == '@builtin(position)' {
+				ret_semantic = ' : SV_POSITION'
+			} else if a.starts_with('@location(') {
+				semantic_value := a['@location('.len..a.len - 1]
+				ret_semantic = if semantic_value == '0' {
+					' : SV_Target'
+				} else {
+					' : SV_Target${semantic_value}'
+				}
+			}
+		}
+		out += '${slang_type(f.ret_type)} ${f.name}(${slang_type(f.param_type)} ${f.param})${ret_semantic} {\n'
+		out += emit_stmts(f.body, true, '  ')
+		out += '}\n\n'
+	}
+	if out.len > 0 && out[out.len - 1] == u8(10) {
+		return out[0..out.len - 1]
+	}
+	return out
 }

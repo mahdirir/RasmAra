@@ -1,7 +1,7 @@
 import rasmara
 
 fn test_version() {
-	assert rasmara.version == '0.0.32'
+	assert rasmara.version == '0.0.33'
 }
 
 fn test_backend_name() {

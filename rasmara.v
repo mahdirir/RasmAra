@@ -18,7 +18,7 @@ module rasmara
 import rasmara.backend
 
 // version is the library version string (keep in sync with CHANGELOG.md).
-pub const version = '0.0.32'
+pub const version = '0.0.33'
 
 // backend_name returns the backend selected by the active build flags.
 pub fn backend_name() string {

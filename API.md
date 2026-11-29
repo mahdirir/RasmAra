@@ -42,11 +42,14 @@ See SPEC.md for the contract and ROADMAP.md for status.
 ## rasmara.shader
 - `ShaderLang`, `ShaderSource`
 - `compile_rasm(src string, target ShaderLang) !string` — Tier-1 RasmShader
-  front-end: lexer + parser + static type checks (no implicit conversions)
-  lowering the SPEC §4 subset to WGSL. Only `.wgsl` is implemented; source
-  errors carry line and column (target-selection errors have no source
-  position). Common implicit conversions are rejected; full type inference is
-  not implemented. (`transpile()` remains the older keyword pass.)
+  front-end: lexer + parser + static type checks and two emitters for the
+  SPEC §4 subset. `.wgsl` emits WGSL; `.slang` emits HLSL-like Slang
+  (`float4`, `SV_POSITION`, `[shader("vertex")]`). Supports structs,
+  `@vertex`/`@fragment`, `let`/`mut`, assignment, `return`, `if`/`else` with
+  `>`/`<`/`>=`/`<=`/`==`/`!=`, and function-style casts `f32(x)`/`i32(x)`/
+  `u32(x)`/`bool(x)` that suppress conversion checks. Source errors carry line
+  and column. Common implicit conversions are rejected; full inference is not
+  implemented. Verify Slang output with `tools/verify_slang.v`.
 
 ## rasmara.backend (concrete)
 - `SokolBackend` — default, always available

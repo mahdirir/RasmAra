@@ -28,8 +28,10 @@ wgsl := shader.compile_rasm(rasm_source, .wgsl) or {
 
 The supported subset is SPEC.md §4: structs with WGSL attributes,
 `@vertex`/`@fragment` functions, `let`/`mut`, assignment, `return`, vector
-constructors and arithmetic. No implicit conversions, pointers or control flow
-yet; `.slang` output is not implemented in this increment.
+constructors, arithmetic with comparisons, braced `if`/`else`, and explicit
+`f32(x)`-style casts. Use `.slang` as the target for HLSL-like Slang; verify
+it with `v run tools/verify_slang.v` (Vulkan SDK `slangc`). No implicit
+conversions (except explicit casts), pointers, loops or textures yet.
 
 ## Optional dependency: harfara
 
