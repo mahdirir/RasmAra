@@ -13,6 +13,17 @@ engineering ends at a correct, portable, debuggable graphics API; rendering
 quality, performance and ergonomics are the claims, and they are backed by tests
 and demos, not by aspiration.
 
+## Reference demo
+
+`examples/game.v` is the Level C reference game: one player-controlled entity,
+camera follow, animated props, a scoring/timer HUD, win/lose and restart, audio
+cues and clean shutdown, all through shipped modules. It is a way to exercise
+the API, not a claim that every platform is validated. It also makes two current
+gaps concrete: `rasmara.input` has no key queries yet, so input arrives through
+`window.AppCallbacks.event`; and `rasmara.text` shapes/measures but has no draw
+call, so the HUD glyphs are stamped through `rasmara.draw2d`. See
+[docs/DEMO.md](docs/DEMO.md).
+
 ## Scope
 
 In scope:

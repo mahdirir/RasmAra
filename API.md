@@ -6,7 +6,8 @@ See SPEC.md for the contract and ROADMAP.md for status.
 ## rasmara (root)
 - `version string`
 - `backend_name() string` — `sokol`, or `wgpu` / `vulkan` under the matching build flag
-- `new_sokol_backend()`, `new_wgpu_backend()`, `new_vulkan_backend()`
+- `new_sokol_backend()`, `new_wgpu_backend()`, `new_vulkan_backend()`,
+  `new_metal_backend()`, `new_dx12_backend()`
 
 ## rasmara.maths
 - `Vec2`, `Vec3`, `Vec4`, `Mat4`
@@ -49,7 +50,12 @@ See SPEC.md for the contract and ROADMAP.md for status.
   `>`/`<`/`>=`/`<=`/`==`/`!=`, and function-style casts `f32(x)`/`i32(x)`/
   `u32(x)`/`bool(x)` that suppress conversion checks. Source errors carry line
   and column. Common implicit conversions are rejected; full inference is not
-  implemented. Verify Slang output with `tools/verify_slang.v`.
+  implemented. Also supports `for` ranges / `for cond`, `enum` + `match`,
+  `array<T,N>` indexing, `texture2d<T>`/`sampler` with `@group`/`@binding`,
+  `import`/`pub`/`export` module composition, and `compile_rasm_modules`.
+  `SlangCompiler` compiles emitted Slang via `slangc` to SPIR-V/WGSL/DXIL and
+  parses reflection JSON; `compile_rasm_to_binary[_with_reflection]` combines
+  both. Verify with `tools/verify_slang.v` and `tools/verify_slang_compile.v`.
 
 ## rasmara.backend (concrete)
 - `SokolBackend` — default, always available
@@ -61,7 +67,11 @@ See SPEC.md for the contract and ROADMAP.md for status.
 - `vulkan_offscreen_pixel_assert(spv_dir) !bool` — full native Vulkan render
   pass + pipeline + draw + image readback + 4×4 red pixel assert through the
   library API (see `tools/verify_vulkan_render.v`)
-- `MetalBackend` / `Dx12Backend` — roadmap (P7), not implemented
+- `MetalBackend` / `Dx12Backend` — P7 device paths behind `-d metal_native` /
+  `-d dx12_native`; default builds report "not linked" (link/runtime verification
+  requires macOS / a D3D12 adapter and is not claimed on this host)
+- `backend.vulkan_render_scene(scene, w, h) ![]u8` — general native Vulkan scene
+  render to an RGBA8 readback buffer (Vulkan SDK + SPIR-V required)
 
 ## rasmara.render
 - `render_scene_pbr(s &Scene, aspect f32, ready bool)`
@@ -87,7 +97,21 @@ See SPEC.md for the contract and ROADMAP.md for status.
 - `v run tools/verify_wgpu_backend.v` — RasmAra WgpuBackend device
 - `v run tools/verify_vulkan_backend.v` — RasmAra VulkanBackend device
 - `v run tools/verify_shader_targets.v` — all shaders × 6 dialects (WGSL, GLES included)
+- `v run tools/verify_vulkan_scene.v` — native Vulkan scene render + readback + pixel assert
+- `v run tools/verify_slang.v` — emitted Slang compiles with `slangc`
+- `v run tools/verify_slang_compile.v` — Slang compile targets + reflection JSON
 - `v run tools/gen_shader.v` — regenerate all shader headers with module prefixes
 
+## rasmara.render (advanced)
+- `BindlessHeap`: generation-safe descriptor handles with allocate/register/
+  lookup/free; `render/bindless.v`
+- CPU `Bvh` (ray-AABB/triangle intersection) + RT/dispatch descriptors and
+  honest capability queries; `render/raytracing.v`
+- meshlet partitioning + task/mesh dispatch descriptors and capability queries;
+  `render/mesh_shaders.v`
+- GPU ray tracing / mesh shader execution is **not** claimed: capability queries
+  report unsupported until backend pipelines are implemented.
+
 ## rasmara.debug
-- `push_marker(name)`
+- `Profiler` with scoped markers, counters, frame timing, bounded capture
+  history and `gfx` frame-stat snapshots; module-level helpers delegate to it

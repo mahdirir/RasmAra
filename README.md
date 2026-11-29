@@ -21,6 +21,36 @@ fn main() {
 }
 ```
 
+## Playable demo
+
+`examples/game.v` is a small collect-the-coins game built on the shipped API
+(window, scene, mesh, material, camera, forward PBR, draw2d, audio and text).
+Run it from the repository root:
+
+```sh
+v run examples/game.v
+```
+
+Controls:
+
+- `WASD` or arrow keys: move the player (relative to the camera).
+- Hold the left mouse button and drag: orbit the camera; mouse wheel: zoom.
+- `R` or `Enter`: restart at any time.
+- Close the window to exit cleanly.
+
+Collect all eight coins before the 75-second timer runs out. Closing the window
+releases the audio device, sgl and gfx in the `cleanup` callback.
+
+The shipped `rasmara.input` module is still a placeholder, so keyboard and mouse
+state is read from the `window.AppCallbacks.event` callback (sokol events), the
+same pattern used by the other examples. The shipped text module shapes and
+measures strings but has no raster-to-quad draw call, so HUD strings are passed
+through `rasmara.text` for layout and their glyphs are stamped with a small
+built-in 5x7 bitmap font through `rasmara.draw2d`. Set `RASMARA_FONT` to a font
+file path to enable real text metrics; the demo runs without one.
+
+See [docs/DEMO.md](docs/DEMO.md) for the design and the vpm publish checklist.
+
 ## Install
 
 ```sh

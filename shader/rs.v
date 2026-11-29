@@ -2,10 +2,42 @@
 // Use of this source code is governed by an MIT license.
 
 // RasmShader (RS) Tier 1: a small, statically typed, V-flavoured front-end
-// lowering SPEC.md section 4's shader subset to WGSL. Common implicit
-// conversions are rejected; no pointers, no control flow yet. Lexer, parser
-// and type errors carry line and column; target-selection errors have no
-// source position.
+// lowering SPEC.md section 4's shader subset to WGSL or HLSL-like Slang.
+// Common implicit conversions are rejected; there are no pointers. Lexer,
+// parser and type errors carry line and column; target-selection errors have
+// no source position.
+//
+// Tier-1 grammar (whitespace-insensitive; `//` comments):
+//
+//   program  := decl*
+//   decl     := import | (pub|export)? (struct | enum | fn | global)
+//   import   := 'import' ident ('.' ident)*
+//   struct   := 'struct' ident '{' field (';' field)* ';'? '}'
+//   field    := attr* ident ':' type
+//   enum     := 'enum' ident '{' ident (',' ident)* ','? '}'
+//   global   := attr* ('let'|'mut') ident ':' type ('=' expr)?
+//   fn       := attr* 'fn' ident '(' ident ':' type ')' '->' attr* type block
+//   stmt     := let | assign | return | if | for | break | continue | match
+//   let      := ('let'|'mut') ident ':' type ('=' expr)?
+//   if       := 'if' expr block ('else' block)?
+//   for      := 'for' ident 'in' expr '..' expr block   // numeric range
+//             | 'for' expr block                       // V-style while loop
+//   match    := 'match' expr '{' arm (',' arm)* ','? '}'
+//   arm      := ('.'variant | 'else') '=>' (expr | block)
+//   type     := 'f32'|'i32'|'u32'|'bool'
+//             | vecN<scalar> | matN<scalar> | array<T,N>
+//             | texture2d<T> | sampler | struct | enum
+//   expr     := literal | path | .variant | call | index | match | binary | group
+//   call     := ident '(' expr (',' expr)* ')'
+//   index    := expr '[' expr ']'
+//   builtins := texture(tex, samp, uv)  // -> textureSample / .Sample
+//
+// `for cond {}` is the V-idiomatic spelling of `while cond` (V has no
+// `while` keyword); `for i in a .. b {}` lowers to a counted WGSL/Slang for.
+// Enums lower to integer constants (WGSL `i32`, Slang `int`) and exhaustive
+// matches lower to `switch`. `pub`/`export` mark declarations, `import`
+// records a module dependency; compile_rasm_modules concatenates named
+// sources with minimal `<module>_` mangling of exported declarations.
 module shader
 
 enum RsTokKind {
@@ -33,8 +65,10 @@ mut:
 
 struct RsType {
 mut:
-	name string
-	elem string
+	name    string
+	elem    string
+	count   int = -1 // array length; -1 means the type has no length parameter
+	is_enum bool // RS enums lower to i32 (WGSL) / int (Slang)
 }
 
 enum RsExprKind {
@@ -43,18 +77,45 @@ enum RsExprKind {
 	call
 	binary
 	group
+	index
+	variant
+	match_
+}
+
+// RsMatchArm is one `pattern => result` arm. Block arms fill `body`;
+// expression arms fill `expr`. `value` is the enum variant's integer index
+// (or -1 for `else`).
+struct RsMatchArm {
+mut:
+	pattern string
+	value   int     = -1
+	expr    &RsExpr = unsafe { nil }
+	body    []RsStmt
+}
+
+// RsMatch is an exhaustive match on an enum-typed subject. `typ` records the
+// expected result type when the match is used as an expression.
+struct RsMatch {
+mut:
+	subject &RsExpr = unsafe { nil }
+	arms    []RsMatchArm
+	typ     RsType
 }
 
 struct RsExpr {
 mut:
-	kind   RsExprKind
-	text   string
-	op     string
-	is_int bool
-	args   []&RsExpr
-	left   &RsExpr = unsafe { nil }
-	right  &RsExpr = unsafe { nil }
-	inner  &RsExpr = unsafe { nil }
+	kind      RsExprKind
+	text      string
+	op        string
+	is_int    bool
+	args      []&RsExpr
+	left      &RsExpr = unsafe { nil }
+	right     &RsExpr = unsafe { nil }
+	inner     &RsExpr = unsafe { nil }
+	base      &RsExpr = unsafe { nil } // index base
+	idx       &RsExpr = unsafe { nil } // index operand
+	enum_name string // owning enum for a .variant
+	match_    &RsMatch = unsafe { nil }
 }
 
 enum RsStmtKind {
@@ -63,19 +124,29 @@ enum RsStmtKind {
 	assign
 	return_
 	if_
+	for_range
+	for_cond
+	break_
+	continue_
+	match_
 }
 
 struct RsStmt {
 mut:
-	kind      RsStmtKind
-	name      string
-	typ       RsType
-	target    string
-	expr      &RsExpr = unsafe { nil }
-	cond      &RsExpr = unsafe { nil }
-	then_body []RsStmt
-	else_body []RsStmt
-	line      int
+	kind        RsStmtKind
+	name        string
+	typ         RsType
+	target      string
+	target_expr &RsExpr = unsafe { nil }
+	expr        &RsExpr = unsafe { nil }
+	cond        &RsExpr = unsafe { nil }
+	start       &RsExpr = unsafe { nil }
+	end         &RsExpr = unsafe { nil }
+	then_body   []RsStmt
+	else_body   []RsStmt
+	body        []RsStmt
+	match_      &RsMatch = unsafe { nil }
+	line        int
 }
 
 struct RsFn {
@@ -87,29 +158,70 @@ mut:
 	ret_attrs  []string
 	ret_type   RsType
 	body       []RsStmt
+	is_pub     bool
 }
 
 struct RsStructDecl {
 mut:
 	name   string
 	fields []RsField
+	is_pub bool
+}
+
+// RsEnumDecl records a Tier-1 enum. Variants lower to consecutive integers
+// in declaration order on both targets.
+struct RsEnumDecl {
+mut:
+	name     string
+	variants []string
+	is_pub   bool
+}
+
+// RsGlobal is a module-scope texture/sampler (or other) binding declaration.
+struct RsGlobal {
+mut:
+	attrs  []string
+	name   string
+	typ    RsType
+	expr   &RsExpr = unsafe { nil }
+	is_pub bool
 }
 
 struct RsProgram {
 mut:
 	structs []RsStructDecl
+	enums   []RsEnumDecl
+	globals []RsGlobal
 	fns     []RsFn
+	imports []string
+}
+
+// RasmModule is a named RS source unit for compile_rasm_modules.
+pub struct RasmModule {
+pub:
+	name string
+	src  string
 }
 
 // compile_rasm lowers a Tier-1 RS source string to WGSL or HLSL-like Slang.
 // Source errors include a line and column; target selection has no position.
 pub fn compile_rasm(src string, target ShaderLang) !string {
+	prog := parse_rasm(src) or { return error('${err}') }
+	return emit_program(prog, target)
+}
+
+// parse_rasm lexes and parses one RS source unit into an AST.
+fn parse_rasm(src string) !RsProgram {
+	toks := lex_rs(src) or { return error('${err}') }
+	mut p := RsParser{ toks: toks }
+	return p.parse_program()
+}
+
+// emit_program lowers a parsed program to the selected target.
+fn emit_program(prog RsProgram, target ShaderLang) !string {
 	if target != .wgsl && target != .slang {
 		return error('rasm: only WGSL and Slang targets are implemented')
 	}
-	toks := lex_rs(src) or { return error('${err}') }
-	mut p := RsParser{ toks: toks }
-	prog := p.parse_program() or { return error('${err}') }
 	if target == .slang {
 		return emit_slang(&prog)
 	}
@@ -164,15 +276,28 @@ fn lex_rs(src string) ![]RsToken {
 			continue
 		}
 		if is_digit(c) {
-			for i < b.len && (is_digit(b[i]) || b[i] == u8(46)) {
+			// A single dot belongs to a float literal; `..` starts a range.
+			for i < b.len && (is_digit(b[i]) || (b[i] == u8(46) && !(i + 1 < b.len && b[i + 1] == u8(46)))) {
 				i++
 			}
 			toks << RsToken{ kind: .number, text: src[start..i], line: line, col: start_col }
 			col += i - start
 			continue
 		}
+		if c == u8(46) && i + 1 < b.len && b[i + 1] == u8(46) {
+			toks << RsToken{ kind: .punct, text: '..', line: line, col: start_col }
+			i += 2
+			col += 2
+			continue
+		}
 		if c == u8(45) && i + 1 < b.len && b[i + 1] == u8(62) {
 			toks << RsToken{ kind: .punct, text: '->', line: line, col: start_col }
+			i += 2
+			col += 2
+			continue
+		}
+		if c == u8(61) && i + 1 < b.len && b[i + 1] == u8(62) {
+			toks << RsToken{ kind: .punct, text: '=>', line: line, col: start_col }
 			i += 2
 			col += 2
 			continue
@@ -187,7 +312,7 @@ fn lex_rs(src string) ![]RsToken {
 		if c == u8(123) || c == u8(125) || c == u8(40) || c == u8(41) || c == u8(60)
 			|| c == u8(62) || c == u8(44) || c == u8(59) || c == u8(58) || c == u8(61)
 			|| c == u8(46) || c == u8(43) || c == u8(45) || c == u8(42) || c == u8(47)
-			|| c == u8(33) {
+			|| c == u8(33) || c == u8(91) || c == u8(93) {
 			toks << RsToken{ kind: .punct, text: src[start..start + 1], line: line, col: start_col }
 			i++
 			col++
@@ -210,10 +335,28 @@ mut:
 	locations      []int
 	fn_names       map[string]bool
 	current_ret    RsType
+	enums          map[string][]string
+	enum_index     map[string]map[string]int
+	imports        []string
+	bindings       []string
+	globals        map[string]RsType
+	current_enum   string
 }
 
 fn (p &RsParser) peek() RsToken {
 	return p.toks[p.pos]
+}
+
+// peek_at returns a lookahead token, saturating at EOF.
+fn (p &RsParser) peek_at(n int) RsToken {
+	mut i := p.pos + n
+	if i < 0 {
+		i = 0
+	}
+	if i >= p.toks.len {
+		return p.toks[p.toks.len - 1]
+	}
+	return p.toks[i]
 }
 
 fn (mut p RsParser) advance() RsToken {
@@ -237,6 +380,8 @@ fn (mut p RsParser) expect(text string) !RsToken {
 	return p.advance()
 }
 
+// parse_type reads a named type with an optional <element[, count]> clause.
+// array<T,N> requires a positive integer N; other generic types reject it.
 fn (mut p RsParser) parse_type() !RsType {
 	t := p.peek()
 	if t.kind != .ident {
@@ -244,6 +389,7 @@ fn (mut p RsParser) parse_type() !RsType {
 	}
 	name := p.advance().text
 	mut elem := ''
+	mut count := -1
 	if p.peek().text == '<' {
 		p.advance()
 		elem_t := p.peek()
@@ -251,42 +397,81 @@ fn (mut p RsParser) parse_type() !RsType {
 			return error(p.fail('expected an element type'))
 		}
 		elem = p.advance().text
+		if p.peek().text == ',' {
+			p.advance()
+			n_t := p.peek()
+			if n_t.kind != .number || !all_digits(n_t.text) {
+				return error('rasm: line ${n_t.line}, col ${n_t.col}: array length must be a positive integer')
+			}
+			count = n_t.text.int()
+			if count < 1 {
+				return error('rasm: line ${n_t.line}, col ${n_t.col}: array length must be a positive integer')
+			}
+			p.advance()
+		}
 		p.expect('>') or { return err }
 	}
-	if !p.types[name] && name !in p.structs {
+	if !p.types[name] && name !in p.structs && name !in p.enums {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown type `${name}`')
 	}
-	if elem != '' && !p.types[elem] && elem !in p.structs {
+	if elem != '' && !p.types[elem] && elem !in p.structs && elem !in p.enums {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown element type `${elem}`')
 	}
-	return RsType{ name: name, elem: elem }
+	if count >= 0 && name != 'array' {
+		return error('rasm: line ${t.line}, col ${t.col}: ${name} does not take a length')
+	}
+	if name == 'array' && (elem == '' || count < 0) {
+		return error('rasm: line ${t.line}, col ${t.col}: array needs an element type and a length')
+	}
+	if name == 'texture2d' && elem == '' {
+		return error('rasm: line ${t.line}, col ${t.col}: texture2d needs a channel type')
+	}
+	return RsType{ name: name, elem: elem, count: count, is_enum: name in p.enums }
 }
 
 fn (mut p RsParser) parse_program() !RsProgram {
 	mut prog := RsProgram{}
 	p.fn_names = {}
+	p.enums = {}
+	p.enum_index = {}
+	p.imports = []
+	p.bindings = []
+	p.globals = {}
 	p.types = {
-		'f32':  true
-		'i32':  true
-		'u32':  true
-		'bool': true
-		'vec2': true
-		'vec3': true
-		'vec4': true
-		'mat2': true
-		'mat3': true
-		'mat4': true
+		'f32':       true
+		'i32':       true
+		'u32':       true
+		'bool':      true
+		'vec2':      true
+		'vec3':      true
+		'vec4':      true
+		'mat2':      true
+		'mat3':      true
+		'mat4':      true
+		'array':     true
+		'texture2d': true
+		'sampler':   true
 	}
 	for p.peek().kind != .eof {
+		if p.peek().text == 'import' {
+			name := p.parse_import() or { return err }
+			prog.imports << name
+			continue
+		}
+		mut is_pub := false
+		if p.peek().text == 'pub' || p.peek().text == 'export' {
+			is_pub = true
+			p.advance()
+		}
 		if p.peek().text == 'struct' {
-			mut s := RsStructDecl{}
+			mut s := RsStructDecl{ is_pub: is_pub }
 			p.advance()
 			name_t := p.peek()
 			if name_t.kind != .ident {
 				return error(p.fail('expected a struct name'))
 			}
 			s.name = p.advance().text
-			if p.types[s.name] {
+			if p.types[s.name] || s.name in p.enums {
 				return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate builtin type `${s.name}`')
 			}
 			if s.name in p.structs {
@@ -309,19 +494,177 @@ fn (mut p RsParser) parse_program() !RsProgram {
 			}
 			p.expect('}') or { return err }
 			prog.structs << s
+		} else if p.peek().text == 'enum' {
+			e := p.parse_enum(is_pub) or { return err }
+			prog.enums << e
+		} else if p.starts_global() {
+			g := p.parse_global(is_pub) or { return err }
+			if g.name in p.fn_names || g.name in p.structs || g.name in p.enums || g.name in p.globals {
+				return error('rasm: line ${p.peek().line}, col ${p.peek().col}: duplicate declaration `${g.name}`')
+			}
+			p.globals[g.name] = g.typ
+			prog.globals << g
 		} else if p.peek().kind == .annotation || p.peek().text == 'fn' {
 			name_t := p.peek()
-			f := p.parse_fn() or { return err }
-			if f.name in p.fn_names || f.name in p.structs {
+			mut f := p.parse_fn() or { return err }
+			if f.name in p.fn_names || f.name in p.structs || f.name in p.enums || f.name in p.globals {
 				return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate function `${f.name}`')
 			}
+			f.is_pub = is_pub
 			p.fn_names[f.name] = true
 			prog.fns << f
 		} else {
-			return error(p.fail('expected `struct` or `fn`'))
+			return error(p.fail('expected `struct`, `enum`, `fn`, `import` or a global declaration'))
 		}
 	}
 	return prog
+}
+
+// parse_import records `import name` (dotted names allowed) and rejects
+// duplicates. Imports are validated but emitted only as source comments.
+fn (mut p RsParser) parse_import() !string {
+	p.advance()
+	first := p.peek()
+	if first.kind != .ident {
+		return error(p.fail('expected a module name after `import`'))
+	}
+	mut name := p.advance().text
+	for p.peek().text == '.' {
+		p.advance()
+		part := p.peek()
+		if part.kind != .ident {
+			return error(p.fail('expected a module name after `.`'))
+		}
+		name += '.' + p.advance().text
+	}
+	if name in p.imports {
+		return error('rasm: line ${first.line}, col ${first.col}: duplicate import `${name}`')
+	}
+	p.imports << name
+	return name
+}
+
+// starts_global looks past leading attributes to tell a module-scope
+// declaration apart from an annotated function.
+fn (p &RsParser) starts_global() bool {
+	mut i := p.pos
+	for i < p.toks.len && p.toks[i].kind == .annotation {
+		i++
+		if i < p.toks.len && p.toks[i].text == '(' {
+			mut depth := 0
+			for i < p.toks.len {
+				if p.toks[i].text == '(' {
+					depth++
+				}
+				if p.toks[i].text == ')' {
+					depth--
+				}
+				i++
+				if depth == 0 {
+					break
+				}
+			}
+		}
+	}
+	return i < p.toks.len && (p.toks[i].text == 'let' || p.toks[i].text == 'mut')
+}
+
+// parse_enum reads an enum declaration. Variants map to consecutive integers
+// in declaration order, which is how both emitters lower enum values.
+fn (mut p RsParser) parse_enum(is_pub bool) !RsEnumDecl {
+	p.expect('enum') or { return err }
+	name_t := p.peek()
+	if name_t.kind != .ident {
+		return error(p.fail('expected an enum name'))
+	}
+	name := p.advance().text
+	if p.types[name] || name in p.structs {
+		return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate type `${name}`')
+	}
+	p.expect('{') or { return err }
+	mut variants := []string{}
+	mut index := map[string]int{}
+	for p.peek().text != '}' {
+		if p.peek().kind == .eof {
+			return error(p.fail('unterminated enum'))
+		}
+		v := p.peek()
+		if v.kind != .ident {
+			return error(p.fail('expected an enum variant'))
+		}
+		vname := p.advance().text
+		if vname in index {
+			return error('rasm: line ${v.line}, col ${v.col}: duplicate variant `${vname}`')
+		}
+		if variants.len >= 256 {
+			return error('rasm: line ${v.line}, col ${v.col}: enum has too many variants')
+		}
+		index[vname] = variants.len
+		variants << vname
+		if p.peek().text == ',' {
+			p.advance()
+		}
+	}
+	p.expect('}') or { return err }
+	p.types[name] = true
+	p.enums[name] = variants
+	p.enum_index[name] = index
+	return RsEnumDecl{ name: name, variants: variants, is_pub: is_pub }
+}
+
+// parse_global reads a module-scope binding declaration. Textures and
+// samplers require @group and @binding so both targets can emit valid
+// resource bindings.
+fn (mut p RsParser) parse_global(is_pub bool) !RsGlobal {
+	mut g := RsGlobal{ is_pub: is_pub }
+	for p.peek().kind == .annotation {
+		a := p.parse_annotation() or { return err }
+		n := a.split('(')[0]
+		if n == '@vertex' || n == '@fragment' || n == '@compute' {
+			return error('rasm: line ${p.peek().line}, col ${p.peek().col}: ${n} is only valid on functions')
+		}
+		if n == '@builtin' || n == '@location' {
+			return error('rasm: line ${p.peek().line}, col ${p.peek().col}: ${n} is not valid on globals')
+		}
+		if n == '@binding' {
+			if a in p.bindings {
+				return error('rasm: line ${p.peek().line}, col ${p.peek().col}: duplicate resource binding')
+			}
+			p.bindings << a
+		}
+		g.attrs << a
+	}
+	if p.peek().text != 'let' && p.peek().text != 'mut' {
+		return error(p.fail('expected a global declaration'))
+	}
+	p.advance()
+	name_t := p.peek()
+	if name_t.kind != .ident {
+		return error(p.fail('expected a global name'))
+	}
+	g.name = p.advance().text
+	p.expect(':') or { return err }
+	g.typ = p.parse_type() or { return err }
+	if p.peek().text == '=' {
+		p.advance()
+		g.expr = p.parse_expr() or { return err }
+	}
+	if g.typ.name == 'texture2d' || g.typ.name == 'sampler' {
+		mut group := false
+		mut binding := false
+		for a in g.attrs {
+			if a.starts_with('@group(') {
+				group = true
+			}
+			if a.starts_with('@binding(') {
+				binding = true
+			}
+		}
+		if !group || !binding {
+			return error('rasm: line ${name_t.line}, col ${name_t.col}: ${g.typ.name} needs @group and @binding')
+		}
+	}
+	return g
 }
 
 fn all_digits(s string) bool {
@@ -354,11 +697,19 @@ fn (mut p RsParser) parse_annotation() !string {
 		text += '(${args.join(',')})'
 	}
 	name := text.split('(')[0]
-	if !(name in ['@vertex', '@fragment', '@location', '@builtin']) {
+	if !(name in [
+		'@vertex',
+		'@fragment',
+		'@compute',
+		'@location',
+		'@builtin',
+		'@group',
+		'@binding',
+	]) {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown attribute `${name}`')
 	}
-	if name == '@location' && (args.len != 1 || !all_digits(args[0])) {
-		return error('rasm: line ${t.line}, col ${t.col}: @location needs one non-negative integer')
+	if name in ['@location', '@group', '@binding'] && (args.len != 1 || !all_digits(args[0])) {
+		return error('rasm: line ${t.line}, col ${t.col}: ${name} needs one non-negative integer')
 	}
 	if name == '@builtin' && (args.len != 1 || !(args[0] in [
 		'position',
@@ -371,15 +722,15 @@ fn (mut p RsParser) parse_annotation() !string {
 	])) {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown @builtin name')
 	}
-	if (name == '@vertex' || name == '@fragment') && args.len > 0 {
+	if name in ['@vertex', '@fragment', '@compute'] && args.len > 0 {
 		return error('rasm: line ${t.line}, col ${t.col}: ${name} takes no arguments')
 	}
-	if name == '@location' && args.len == 1 {
+	if name in ['@location', '@group', '@binding'] && args.len == 1 {
 		if args[0].len > 1 && args[0][0] == u8(48) {
-			return error('rasm: line ${t.line}, col ${t.col}: malformed @location value')
+			return error('rasm: line ${t.line}, col ${t.col}: malformed ${name} value')
 		}
 		if args[0].len > 5 || args[0].int() > 65535 {
-			return error('rasm: line ${t.line}, col ${t.col}: @location out of range')
+			return error('rasm: line ${t.line}, col ${t.col}: ${name} out of range')
 		}
 	}
 	return text
@@ -400,7 +751,7 @@ fn (mut p RsParser) parse_field() !RsField {
 	}
 	for a in attrs {
 		n := a.split('(')[0]
-		if n == '@vertex' || n == '@fragment' {
+		if n in ['@vertex', '@fragment', '@compute'] {
 			return error('rasm: line ${p.peek().line}, col ${p.peek().col}: ${n} is only valid on functions')
 		}
 	}
@@ -416,21 +767,25 @@ fn (mut p RsParser) parse_field() !RsField {
 	}
 	p.expect(':') or { return err }
 	typ := p.parse_type() or { return err }
+	if typ.name == 'texture2d' || typ.name == 'sampler' {
+		return error('rasm: line ${name_t.line}, col ${name_t.col}: ${typ.name} must be a module-scope binding')
+	}
 	return RsField{ attrs: attrs, name: name, typ: typ }
 }
 
 fn (mut p RsParser) parse_fn() !RsFn {
 	mut f := RsFn{}
-	p.vars = {}
+	p.vars = p.globals.clone()
+	p.current_enum = ''
 	mut stage := ''
 	for p.peek().kind == .annotation {
 		a := p.parse_annotation() or { return err }
-		if a == '@vertex' || a == '@fragment' {
+		if a in ['@vertex', '@fragment', '@compute'] {
 			stage = a[1..]
 		}
 	}
 	if stage == '' {
-		return error(p.fail('a function needs @vertex or @fragment'))
+		return error(p.fail('a function needs @vertex, @fragment or @compute'))
 	}
 	f.stage = stage
 	p.expect('fn') or { return err }
@@ -453,7 +808,7 @@ fn (mut p RsParser) parse_fn() !RsFn {
 	if p.peek().kind == .annotation {
 		a := p.parse_annotation() or { return err }
 		n := a.split('(')[0]
-		if n == '@vertex' || n == '@fragment' {
+		if n in ['@vertex', '@fragment', '@compute'] {
 			return error('rasm: line ${name_t.line}, col ${name_t.col}: ${n} cannot decorate a return type')
 		}
 		f.ret_attrs << a
@@ -522,10 +877,63 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 		}
 		return s
 	}
+	if p.peek().text == 'for' {
+		p.advance()
+		if p.peek().kind == .ident && p.peek_at(1).text == 'in' {
+			vt := p.peek()
+			name := p.advance().text
+			p.advance() // `in`
+			if name in p.vars {
+				return error('rasm: line ${vt.line}, col ${vt.col}: duplicate local `${name}`')
+			}
+			start := p.parse_expr() or { return err }
+			p.expect('..') or { return err }
+			end := p.parse_expr() or { return err }
+			p.check_expr_paths(start, vt.line, vt.col) or { return err }
+			p.check_expr_paths(end, vt.line, vt.col) or { return err }
+			st := p.expr_type(start, vt.line, vt.col) or { return err }
+			et := p.expr_type(end, vt.line, vt.col) or { return err }
+			if st.name !in ['i32', 'u32'] || et.name !in ['i32', 'u32'] {
+				return error('rasm: line ${vt.line}, col ${vt.col}: range bounds must be i32 or u32')
+			}
+			s.kind = .for_range
+			s.name = name
+			s.typ = st
+			s.start = start
+			s.end = end
+			saved_vars := p.vars.clone()
+			p.vars[name] = st
+			s.body = p.parse_block() or { return err }
+			p.vars = saved_vars
+			return s
+		}
+		cond := p.parse_expr() or { return err }
+		p.check_bool_expr(cond, pos_t.line, pos_t.col) or { return err }
+		s.kind = .for_cond
+		s.cond = cond
+		saved_vars := p.vars.clone()
+		s.body = p.parse_block() or { return err }
+		p.vars = saved_vars
+		return s
+	}
+	if p.peek().text == 'break' || p.peek().text == 'continue' {
+		s.kind = if p.advance().text == 'break' { .break_ } else { .continue_ }
+		return s
+	}
+	if p.peek().text == 'match' {
+		p.advance()
+		m := p.parse_match(RsType{}) or { return err }
+		s.kind = .match_
+		s.match_ = m
+		return s
+	}
 	if p.peek().text == 'return' {
 		p.advance()
 		s.kind = .return_
 		s.expr = p.parse_expr() or { return err }
+		if s.expr.kind == .match_ && !isnil(s.expr.match_) {
+			s.expr.match_.typ = p.current_ret
+		}
 		check_assignment('return', p.current_ret, s.expr, s.line, pos_t.col) or { return err }
 		validate_expr(s.expr, s.line, pos_t.col) or { return err }
 		p.check_expr_paths(s.expr, s.line, pos_t.col) or { return err }
@@ -550,6 +958,9 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 		if p.peek().text == '=' {
 			p.advance()
 			s.expr = p.parse_expr() or { return err }
+			if s.expr.kind == .match_ && !isnil(s.expr.match_) {
+				s.expr.match_.typ = s.typ
+			}
 			check_assignment(s.name, s.typ, s.expr, name_t.line, name_t.col) or { return err }
 			validate_expr(s.expr, name_t.line, name_t.col) or { return err }
 			p.check_expr_paths(s.expr, name_t.line, name_t.col) or { return err }
@@ -557,28 +968,37 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 		p.vars[s.name] = s.typ
 		return s
 	}
-	// assignment: target = expr
+	// assignment: target = expr, where target may contain member and index suffixes
 	target_t := p.peek()
 	if target_t.kind != .ident {
 		return error(p.fail('expected a statement'))
 	}
-	mut target := p.advance().text
+	mut te := &RsExpr{ kind: .path, text: p.advance().text }
 	for p.peek().text == '.' {
 		p.advance()
 		part := p.peek()
 		if part.kind != .ident {
 			return error(p.fail('expected a member name'))
 		}
-		target += '.' + p.advance().text
+		te = &RsExpr{ kind: .path, text: '${te.text}.${p.advance().text}' }
+	}
+	for p.peek().text == '[' {
+		p.advance()
+		idx := p.parse_expr() or { return err }
+		p.expect(']') or { return err }
+		te = &RsExpr{ kind: .index, base: te, idx: idx }
 	}
 	p.expect('=') or { return err }
 	s.kind = .assign
-	s.target = target
+	s.target_expr = te
+	s.target = emit_expr_lang(te, false)
 	s.expr = p.parse_expr() or { return err }
-	parts := target.split('.')
-	base := parts[0]
-	check_typ := resolve_path(p, parts, target_t.line, target_t.col) or { return err }
-	check_assignment(base, check_typ, s.expr, target_t.line, target_t.col) or { return err }
+	if s.expr.kind == .match_ && !isnil(s.expr.match_) {
+		s.expr.match_.typ = p.expr_type(te, target_t.line, target_t.col) or { return err }
+	}
+	p.check_expr_paths(te, target_t.line, target_t.col) or { return err }
+	check_typ := p.expr_type(te, target_t.line, target_t.col) or { return err }
+	check_assignment(s.target, check_typ, s.expr, target_t.line, target_t.col) or { return err }
 	p.check_expr_paths(s.expr, target_t.line, target_t.col) or { return err }
 	validate_expr(s.expr, target_t.line, target_t.col) or { return err }
 	return s
@@ -624,19 +1044,141 @@ fn resolve_path(p &RsParser, parts []string, line int, col int) !RsType {
 }
 
 fn (p &RsParser) check_expr_paths(expr &RsExpr, line int, col int) ! {
-	if expr.kind == .path {
-		resolve_path(p, expr.text.split('.'), line, col) or { return err }
+	match expr.kind {
+		.path {
+			resolve_path(p, expr.text.split('.'), line, col) or { return err }
+		}
+		.binary {
+			p.check_expr_paths(expr.left, line, col) or { return err }
+			p.check_expr_paths(expr.right, line, col) or { return err }
+		}
+		.group {
+			p.check_expr_paths(expr.inner, line, col) or { return err }
+		}
+		.call {
+			for a in expr.args {
+				p.check_expr_paths(a, line, col) or { return err }
+			}
+			p.check_texture_call(expr, line, col) or { return err }
+		}
+		.index {
+			p.check_expr_paths(expr.base, line, col) or { return err }
+			p.check_expr_paths(expr.idx, line, col) or { return err }
+			p.check_index_bounds(expr, line, col) or { return err }
+		}
+		.variant {
+			if p.current_enum == '' {
+				return error('rasm: line ${line}, col ${col}: enum variant used outside a match')
+			}
+			if expr.text !in p.enums[p.current_enum] {
+				return error('rasm: line ${line}, col ${col}: unknown variant `${expr.text}` of `${p.current_enum}`')
+			}
+		}
+		.match_ {
+			if isnil(expr.match_) {
+				return error('rasm: line ${line}, col ${col}: malformed match expression')
+			}
+			p.check_match_arms(expr.match_, line, col) or { return err }
+		}
+		else {}
 	}
-	if expr.kind == .binary {
-		p.check_expr_paths(expr.left, line, col) or { return err }
-		p.check_expr_paths(expr.right, line, col) or { return err }
+}
+
+// check_texture_call validates `texture(tex, samp, uv)` arguments.
+fn (p &RsParser) check_texture_call(e &RsExpr, line int, col int) ! {
+	if e.text != 'texture' {
+		return
 	}
-	if expr.kind == .group {
-		p.check_expr_paths(expr.inner, line, col) or { return err }
+	if e.args.len < 3 || e.args.len > 4 {
+		return error('rasm: line ${line}, col ${col}: texture() needs (texture2d, sampler, uv)')
 	}
-	if expr.kind == .call {
-		for a in expr.args {
-			p.check_expr_paths(a, line, col) or { return err }
+	t0 := p.expr_type(e.args[0], line, col) or { return err }
+	t1 := p.expr_type(e.args[1], line, col) or { return err }
+	t2 := p.expr_type(e.args[2], line, col) or { return err }
+	if t0.name != 'texture2d' || t1.name != 'sampler' || !t2.name.starts_with('vec2') {
+		return error('rasm: line ${line}, col ${col}: texture() needs (texture2d, sampler, vec2<f32>)')
+	}
+}
+
+// check_index_bounds rejects constant array indices outside 0..N-1. Dynamic
+// indices are left to the target's runtime bounds behaviour.
+fn (p &RsParser) check_index_bounds(e &RsExpr, line int, col int) ! {
+	bt := p.expr_type(e.base, line, col) or { return }
+	if bt.name != 'array' || bt.count < 1 {
+		return
+	}
+	i := unwrap_group(e.idx)
+	if i.kind != .literal || !i.is_int {
+		return
+	}
+	n := i.text.int()
+	if n < 0 || n >= bt.count {
+		return error('rasm: line ${line}, col ${col}: array index ${n} out of bounds (length ${bt.count})')
+	}
+}
+
+// expr_type computes the static type of an expression where Tier 1 can know
+// it. Unknown calls return an empty type instead of rejecting valid builtins.
+fn (p &RsParser) expr_type(e &RsExpr, line int, col int) !RsType {
+	x := unwrap_group(e)
+	match x.kind {
+		.literal {
+			return RsType{ name: if x.is_int { 'i32' } else { 'f32' } }
+		}
+		.path {
+			return resolve_path(p, x.text.split('.'), line, col)
+		}
+		.variant {
+			return RsType{ name: x.enum_name }
+		}
+		.call {
+			if is_cast_name(x.text) {
+				return RsType{ name: x.text }
+			}
+			if x.text.starts_with('vec') || x.text.starts_with('mat') {
+				return RsType{ name: x.text, elem: 'f32' }
+			}
+			if x.text == 'texture' {
+				return RsType{ name: 'vec4', elem: 'f32' }
+			}
+			return RsType{}
+		}
+		.binary {
+			if is_comparison(x) {
+				return RsType{ name: 'bool' }
+			}
+			return p.expr_type(x.left, line, col)
+		}
+		.index {
+			bt := p.expr_type(x.base, line, col) or { return RsType{} }
+			if bt.name == 'array' && bt.elem != '' {
+				return RsType{ name: bt.elem }
+			}
+			return RsType{}
+		}
+		.match_ {
+			if isnil(x.match_) {
+				return RsType{}
+			}
+			return x.match_.typ
+		}
+		else {}
+	}
+	return RsType{}
+}
+
+// check_match_arms validates paths, literal conversions and exhaustiveness
+// metadata recorded by parse_match.
+fn (p &RsParser) check_match_arms(m &RsMatch, line int, col int) ! {
+	p.check_expr_paths(m.subject, line, col) or { return err }
+	for a in m.arms {
+		if isnil(a.expr) {
+			continue
+		}
+		p.check_expr_paths(a.expr, line, col) or { return err }
+		validate_expr(a.expr, line, col) or { return err }
+		if m.typ.name != '' {
+			check_assignment('match arm', m.typ, a.expr, line, col) or { return err }
 		}
 	}
 }
@@ -658,7 +1200,7 @@ fn check_assignment(name string, typ RsType, expr &RsExpr, line int, col int) ! 
 	}
 	composite := typ.name.starts_with('vec') || typ.name.starts_with('mat')
 	if composite && (e.kind == .literal || e.kind == .binary
-		|| (e.kind == .call && !e.text.starts_with('vec') && !e.text.starts_with('mat'))) {
+		|| (e.kind == .call && !e.text.starts_with('vec') && !e.text.starts_with('mat') && e.text != 'texture')) {
 		return error('rasm: line ${line}, col ${col}: implicit conversion of scalar to ${typ.name} for `${name}`')
 	}
 	if typ.name == 'bool' && (e.kind == .literal || (e.kind == .binary && !is_comparison(e))) {
@@ -720,9 +1262,17 @@ fn has_int_literal(expr &RsExpr) bool {
 
 // validate_expr rejects integer literals passed to vecN<f32> constructors,
 // including literals nested in parentheses, binary expressions or sub-calls.
+// A match may only be the whole initializer/assignment/return expression;
+// check_match_arms validates its arms separately.
 fn validate_expr(expr &RsExpr, line int, col int) ! {
+	if expr.kind == .match_ {
+		return
+	}
 	if expr.kind == .call {
 		for a in expr.args {
+			if a.kind == .match_ {
+				return error('rasm: line ${line}, col ${col}: match must be the whole expression')
+			}
 			if expr.text.starts_with('vec') && has_int_literal(a) {
 				return error('rasm: line ${line}, col ${col}: implicit conversion of integer literal to f32 in `${expr.text}`')
 			}
@@ -730,11 +1280,18 @@ fn validate_expr(expr &RsExpr, line int, col int) ! {
 		}
 	}
 	if expr.kind == .binary {
+		if expr.left.kind == .match_ || expr.right.kind == .match_ {
+			return error('rasm: line ${line}, col ${col}: match must be the whole expression')
+		}
 		validate_expr(expr.left, line, col) or { return err }
 		validate_expr(expr.right, line, col) or { return err }
 	}
 	if expr.kind == .group {
 		validate_expr(expr.inner, line, col) or { return err }
+	}
+	if expr.kind == .index {
+		validate_expr(expr.base, line, col) or { return err }
+		validate_expr(expr.idx, line, col) or { return err }
 	}
 }
 
@@ -789,13 +1346,42 @@ fn (mut p RsParser) parse_multiplicative() !&RsExpr {
 	return left
 }
 
+// parse_index_suffix attaches any number of `[expr]` index operations to a
+// primary expression. Constant bounds are checked later by check_expr_paths.
+fn (mut p RsParser) parse_index_suffix(mut base &RsExpr) !&RsExpr {
+	mut e := base
+	for p.peek().text == '[' {
+		p.advance()
+		idx := p.parse_expr() or { return err }
+		p.expect(']') or { return err }
+		e = &RsExpr{ kind: .index, base: e, idx: idx }
+	}
+	return e
+}
+
 fn (mut p RsParser) parse_primary() !&RsExpr {
 	t := p.peek()
 	if t.kind == .number {
 		p.advance()
-		return &RsExpr{ kind: .literal, text: t.text, is_int: !t.text.contains('.') }
+		mut lit := &RsExpr{ kind: .literal, text: t.text, is_int: !t.text.contains('.') }
+		return p.parse_index_suffix(mut lit)
+	}
+	if t.text == '.' && p.peek_at(1).kind == .ident {
+		p.advance()
+		v := p.advance()
+		mut idx := 0
+		if p.current_enum != '' {
+			idx = p.enum_index[p.current_enum][v.text] or { 0 }
+		}
+		mut variant := &RsExpr{ kind: .variant, text: v.text, enum_name: p.current_enum, op: idx.str() }
+		return p.parse_index_suffix(mut variant)
 	}
 	if t.kind == .ident {
+		if t.text == 'match' {
+			p.advance()
+			m := p.parse_match(RsType{}) or { return err }
+			return &RsExpr{ kind: .match_, match_: m }
+		}
 		p.advance()
 		mut path := t.text
 		for p.peek().text == '.' {
@@ -818,17 +1404,92 @@ fn (mut p RsParser) parse_primary() !&RsExpr {
 				}
 			}
 			p.expect(')') or { return err }
-			return &RsExpr{ kind: .call, text: path, args: args }
+			mut call := &RsExpr{ kind: .call, text: path, args: args }
+			return p.parse_index_suffix(mut call)
 		}
-		return &RsExpr{ kind: .path, text: path }
+		mut node := &RsExpr{ kind: .path, text: path }
+		return p.parse_index_suffix(mut node)
 	}
 	if t.text == '(' {
 		p.advance()
 		e := p.parse_expr() or { return err }
 		p.expect(')') or { return err }
-		return &RsExpr{ kind: .group, inner: e }
+		mut node := &RsExpr{ kind: .group, inner: e }
+		return p.parse_index_suffix(mut node)
 	}
 	return error(p.fail('expected an expression'))
+}
+
+// parse_match reads `match subject { pattern => arm, ... }`. The subject must
+// have a known enum type; arms are exhaustive when every variant is present
+// or an `else` arm exists. `.variant` arms are resolved against the subject's
+// enum while they are parsed.
+fn (mut p RsParser) parse_match(expected RsType) !&RsMatch {
+	mut m := &RsMatch{ typ: expected }
+	at := p.peek()
+	subject := p.parse_expr() or { return err }
+	m.subject = subject
+	st := p.expr_type(subject, at.line, at.col) or { return err }
+	if !(st.name in p.enums) {
+		return error('rasm: line ${at.line}, col ${at.col}: match subject must be an enum')
+	}
+	variants := p.enums[st.name]
+	index := p.enum_index[st.name]
+	mut seen := map[string]bool{}
+	mut has_else := false
+	saved_enum := p.current_enum
+	p.current_enum = st.name
+	p.expect('{') or { return err }
+	for p.peek().text != '}' {
+		if p.peek().kind == .eof {
+			return error(p.fail('unterminated match'))
+		}
+		t := p.peek()
+		mut arm := RsMatchArm{}
+		if t.text == 'else' {
+			p.advance()
+			arm.pattern = 'else'
+			if has_else {
+				return error('rasm: line ${t.line}, col ${t.col}: duplicate `else` arm')
+			}
+			has_else = true
+		} else if t.text == '.' && p.peek_at(1).kind == .ident {
+			p.advance()
+			v := p.advance()
+			arm.pattern = v.text
+			if !(v.text in index) {
+				return error('rasm: line ${v.line}, col ${v.col}: unknown variant `${v.text}` of `${st.name}`')
+			}
+			if seen[v.text] {
+				return error('rasm: line ${v.line}, col ${v.col}: duplicate match arm `${v.text}`')
+			}
+			seen[v.text] = true
+			arm.value = index[v.text]
+		} else {
+			return error(p.fail('expected a variant or `else` in match'))
+		}
+		p.expect('=>') or { return err }
+		if p.peek().text == '{' {
+			arm.body = p.parse_block() or { return err }
+		} else {
+			arm.expr = p.parse_expr() or { return err }
+			if expected.name != '' {
+				check_assignment('match arm', expected, arm.expr, t.line, t.col) or { return err }
+			}
+			validate_expr(arm.expr, t.line, t.col) or { return err }
+			p.check_expr_paths(arm.expr, t.line, t.col) or { return err }
+		}
+		m.arms << arm
+		if p.peek().text == ',' {
+			p.advance()
+		}
+	}
+	p.expect('}') or { return err }
+	p.current_enum = saved_enum
+	if !has_else && seen.len != variants.len {
+		return error('rasm: line ${at.line}, col ${at.col}: non-exhaustive match on `${st.name}`')
+	}
+	return m
 }
 
 fn slang_call_name(name string) string {
@@ -870,16 +1531,25 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 		.literal, .path {
 			return e.text
 		}
+		.variant {
+			return e.op // enum variants lower to their integer index
+		}
 		.call {
+			mut args := []string{}
+			for a in e.args {
+				args << emit_expr_lang(a, slang)
+			}
+			if e.text == 'texture' && args.len >= 3 {
+				if slang {
+					return '${args[0]}.Sample(${args[1]}, ${args[2]})'
+				}
+				return 'textureSample(${args[0]}, ${args[1]}, ${args[2]})'
+			}
 			mut name := e.text
 			if slang {
 				name = slang_call_name(name)
 			} else if name.starts_with('vec') && !name.contains('<') {
 				name += '<f32>'
-			}
-			mut args := []string{}
-			for a in e.args {
-				args << emit_expr_lang(a, slang)
 			}
 			return '${name}(${args.join(', ')})'
 		}
@@ -889,11 +1559,57 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 		.group {
 			return '(${emit_expr_lang(e.inner, slang)})'
 		}
+		.index {
+			return '${emit_expr_lang(e.base, slang)}[${emit_expr_lang(e.idx, slang)}]'
+		}
+		.match_ {
+			return '' // lowered by emit_stmts as a switch
+		}
 	}
 	return ''
 }
 
+// type_str returns the WGSL spelling of an RS type. Enums have no WGSL
+// spelling and lower to i32; texture2d needs the texture_2d spelling.
+fn type_str(t RsType) string {
+	if t.is_enum {
+		return 'i32'
+	}
+	if t.name == 'array' && t.elem != '' && t.count > 0 {
+		return 'array<${t.elem}, ${t.count}>'
+	}
+	if t.name == 'texture2d' {
+		return 'texture_2d<${t.elem}>'
+	}
+	if t.elem != '' {
+		return '${t.name}<${t.elem}>'
+	}
+	return t.name
+}
+
+// slang_decl emits `T name[N]` for arrays (HLSL spellings put the name before
+// the extent) and `T name` for every other type.
+fn slang_decl(t RsType, name string) string {
+	if t.name == 'array' && t.elem != '' && t.count > 0 {
+		return '${slang_type(RsType{ name: t.elem })} ${name}[${t.count}]'
+	}
+	return '${slang_type(t)} ${name}'
+}
+
 fn slang_type(t RsType) string {
+	if t.is_enum {
+		return 'int'
+	}
+	if t.name == 'array' && t.elem != '' && t.count > 0 {
+		elem_t := RsType{ name: t.elem }
+		return '${slang_type(elem_t)}[${t.count}]'
+	}
+	if t.name == 'texture2d' {
+		return 'Texture2D<float>'
+	}
+	if t.name == 'sampler' {
+		return 'SamplerState'
+	}
 	if t.name.starts_with('vec') && t.name.len == 4 {
 		return 'float${t.name[3..4]}'
 	}
@@ -916,6 +1632,51 @@ fn slang_type(t RsType) string {
 	return t.name
 }
 
+// emit_match_arm lowers one case body. mode 0 emits a bare expression, 1
+// assigns it to `target`, and 2 returns it.
+fn emit_match_arm(mode int, a RsMatchArm, slang bool, indent string, target string) string {
+	mut out := ''
+	if a.body.len > 0 {
+		out += emit_stmts(a.body, slang, indent)
+	} else if !isnil(a.expr) {
+		v := emit_expr_lang(a.expr, slang)
+		if mode == 2 {
+			out += '${indent}return ${v};\n'
+		} else if mode == 1 {
+			out += '${indent}${target} = ${v};\n'
+		} else {
+			out += '${indent}${v};\n'
+		}
+	}
+	return out
+}
+
+// emit_match_switch lowers an exhaustive match to WGSL/Slang switch. In Slang
+// each case gets an explicit break because HLSL switch cases fall through.
+fn emit_match_switch(m &RsMatch, slang bool, indent string, mode int, target string) string {
+	mut out := ''
+	sel := emit_expr_lang(m.subject, slang)
+	if slang {
+		out += '${indent}switch (${sel}) {\n'
+	} else {
+		out += '${indent}switch ${sel} {\n'
+	}
+	for a in m.arms {
+		if a.pattern == 'else' {
+			out += '${indent}  default: {\n'
+		} else {
+			out += '${indent}  case ${a.value}: {\n'
+		}
+		out += emit_match_arm(mode, a, slang, indent + '    ', target)
+		if slang {
+			out += '${indent}    break;\n'
+		}
+		out += '${indent}  }\n'
+	}
+	out += '${indent}}\n'
+	return out
+}
+
 fn emit_stmts(stmts []RsStmt, slang bool, indent string) string {
 	mut out := ''
 	for s in stmts {
@@ -934,24 +1695,72 @@ fn emit_stmts(stmts []RsStmt, slang bool, indent string) string {
 				}
 				out += '${indent}}\n'
 			}
+			.for_range {
+				typ := if slang { slang_type(s.typ) } else { type_str(s.typ) }
+				start := emit_expr_lang(s.start, slang)
+				end := emit_expr_lang(s.end, slang)
+				if slang {
+					out += '${indent}for (${typ} ${s.name} = ${start}; ${s.name} < ${end}; ${s.name} = ${s.name} + 1) {\n'
+				} else {
+					out += '${indent}for (var ${s.name}: ${typ} = ${start}; ${s.name} < ${end}; ${s.name} = ${s.name} + 1) {\n'
+				}
+				out += emit_stmts(s.body, slang, indent + '  ')
+				out += '${indent}}\n'
+			}
+			.for_cond {
+				cond := emit_expr_lang(s.cond, slang)
+				if slang {
+					out += '${indent}while (${cond}) {\n'
+				} else {
+					out += '${indent}while ${cond} {\n'
+				}
+				out += emit_stmts(s.body, slang, indent + '  ')
+				out += '${indent}}\n'
+			}
+			.break_ {
+				out += '${indent}break;\n'
+			}
+			.continue_ {
+				out += '${indent}continue;\n'
+			}
+			.match_ {
+				if !isnil(s.match_) {
+					out += emit_match_switch(s.match_, slang, indent, 0, '')
+				}
+			}
 			.let_, .var_ {
 				typ := if slang { slang_type(s.typ) } else { type_str(s.typ) }
+				is_match := !isnil(s.expr) && s.expr.kind == .match_ && !isnil(s.expr.match_)
 				if slang {
-					out += '${indent}${typ} ${s.name}'
+					out += '${indent}${slang_decl(s.typ, s.name)}'
 				} else {
-					kw := if s.kind == .var_ { 'var' } else { 'let' }
+					// WGSL `let` is immutable; a switch needs a mutable slot.
+					kw := if s.kind == .var_ || is_match { 'var' } else { 'let' }
 					out += '${indent}${kw} ${s.name}: ${typ}'
 				}
 				if !isnil(s.expr) {
+					if is_match {
+						out += ';\n'
+						out += emit_match_switch(s.expr.match_, slang, indent, 1, s.name)
+						continue
+					}
 					out += ' = ${emit_expr_lang(s.expr, slang)}'
 				}
 				out += ';\n'
 			}
 			.assign {
-				out += '${indent}${s.target} = ${emit_expr_lang(s.expr, slang)};\n'
+				if !isnil(s.expr) && s.expr.kind == .match_ && !isnil(s.expr.match_) {
+					out += emit_match_switch(s.expr.match_, slang, indent, 1, s.target)
+				} else {
+					out += '${indent}${s.target} = ${emit_expr_lang(s.expr, slang)};\n'
+				}
 			}
 			.return_ {
-				out += '${indent}return ${emit_expr_lang(s.expr, slang)};\n'
+				if !isnil(s.expr) && s.expr.kind == .match_ && !isnil(s.expr.match_) {
+					out += emit_match_switch(s.expr.match_, slang, indent, 2, '')
+				} else {
+					out += '${indent}return ${emit_expr_lang(s.expr, slang)};\n'
+				}
 			}
 		}
 	}
@@ -960,6 +1769,24 @@ fn emit_stmts(stmts []RsStmt, slang bool, indent string) string {
 
 fn emit_wgsl(prog &RsProgram) !string {
 	mut out := ''
+	for imp in prog.imports {
+		out += '// import ${imp}\n'
+	}
+	for e in prog.enums {
+		for i, v in e.variants {
+			out += 'const ${e.name}_${v}: i32 = ${i};\n'
+		}
+		out += '\n'
+	}
+	for g in prog.globals {
+		for a in g.attrs {
+			out += '${a} '
+		}
+		out += 'var ${g.name}: ${type_str(g.typ)};\n'
+	}
+	if prog.globals.len > 0 {
+		out += '\n'
+	}
 	for s in prog.structs {
 		out += 'struct ${s.name} {\n'
 		// reserve explicit locations first, then hand out the smallest free one
@@ -1006,13 +1833,6 @@ fn emit_wgsl(prog &RsProgram) !string {
 	return out
 }
 
-fn type_str(t RsType) string {
-	if t.elem != '' {
-		return '${t.name}<${t.elem}>'
-	}
-	return t.name
-}
-
 fn slang_semantic(attr string, index int, role string) string {
 	if attr == '@builtin(position)' {
 		// SV_POSITION is an output semantic; vertex inputs use POSITION
@@ -1028,6 +1848,41 @@ fn slang_semantic(attr string, index int, role string) string {
 // by the Slang compiler), with semantics and entry-point attributes.
 fn emit_slang(prog &RsProgram) !string {
 	mut out := ''
+	for imp in prog.imports {
+		out += '// import ${imp}\n'
+	}
+	for e in prog.enums {
+		out += 'enum ${e.name} {\n'
+		for i, v in e.variants {
+			out += '  ${v} = ${i},\n'
+		}
+		out += '};\n\n'
+	}
+	for g in prog.globals {
+		mut reg := ''
+		mut space_out := ''
+		for a in g.attrs {
+			if a.starts_with('@binding(') {
+				reg = a['@binding('.len..a.len - 1]
+			}
+			if a.starts_with('@group(') {
+				space_out = a['@group('.len..a.len - 1]
+			}
+		}
+		out += slang_decl(g.typ, g.name)
+		if reg != '' {
+			kind := if g.typ.name == 'sampler' { 's' } else { 't' }
+			out += ' : register(${kind}${reg}'
+			if space_out != '' {
+				out += ', space${space_out}'
+			}
+			out += ')'
+		}
+		out += ';\n'
+	}
+	if prog.globals.len > 0 {
+		out += '\n'
+	}
 	// Slang/HLSL semantics must distinguish vertex inputs from outputs
 	mut roles := map[string]string{}
 	for f in prog.fns {
@@ -1064,7 +1919,7 @@ fn emit_slang(prog &RsProgram) !string {
 				semantic = 'TEXCOORD${loc}'
 				used << loc
 			}
-			out += '  ${slang_type(f.typ)} ${f.name} : ${semantic};\n'
+			out += '  ${slang_decl(f.typ, f.name)} : ${semantic};\n'
 		}
 		out += '};\n\n'
 	}
@@ -1083,12 +1938,125 @@ fn emit_slang(prog &RsProgram) !string {
 				}
 			}
 		}
-		out += '${slang_type(f.ret_type)} ${f.name}(${slang_type(f.param_type)} ${f.param})${ret_semantic} {\n'
+		out += '${slang_type(f.ret_type)} ${f.name}(${slang_decl(f.param_type, f.param)})${ret_semantic} {\n'
 		out += emit_stmts(f.body, true, '  ')
 		out += '}\n\n'
 	}
 	if out.len > 0 && out[out.len - 1] == u8(10) {
 		return out[0..out.len - 1]
+	}
+	return out
+}
+
+// exported_map collects the old -> `<module>_<name>` renames for one module's
+// exported declarations. Only declarations written with `pub`/`export` are
+// mangled; private names stay local to their source.
+fn exported_map(prog RsProgram, prefix string) map[string]string {
+	mut m := map[string]string{}
+	for s in prog.structs {
+		if s.is_pub {
+			m[s.name] = '${prefix}_${s.name}'
+		}
+	}
+	for e in prog.enums {
+		if e.is_pub {
+			m[e.name] = '${prefix}_${e.name}'
+		}
+	}
+	for g in prog.globals {
+		if g.is_pub {
+			m[g.name] = '${prefix}_${g.name}'
+		}
+	}
+	for f in prog.fns {
+		if f.is_pub {
+			m[f.name] = '${prefix}_${f.name}'
+		}
+	}
+	return m
+}
+
+// replace_ident swaps whole identifier tokens, so a short name never mangles
+// a prefix of a longer name or a substring inside a comment/string.
+fn replace_ident(src string, old string, new string) string {
+	if old == '' || old == new {
+		return src
+	}
+	b := src.bytes()
+	mut out := ''
+	mut i := 0
+	for i < b.len {
+		if is_alpha(b[i]) || is_digit(b[i]) || b[i] == u8(95) {
+			start := i
+			for i < b.len && (is_alpha(b[i]) || is_digit(b[i]) || b[i] == u8(95)) {
+				i++
+			}
+			word := src[start..i]
+			if word == old {
+				out += new
+			} else {
+				out += word
+			}
+			continue
+		}
+		out += b[i].ascii_str()
+		i++
+	}
+	return out
+}
+
+// mangle_output applies a module's exported-name renames to its emitted
+// source. Only whole identifiers inside that module are touched.
+fn mangle_output(src string, m map[string]string) string {
+	mut out := src
+	for old, new in m {
+		out = replace_ident(out, old, new)
+	}
+	return out
+}
+
+// compile_rasm_modules compiles named RS sources into one concatenated unit.
+// Imports must refer to another module in `mods`; exported declarations are
+// prefixed with `<module>_` so concatenated names cannot collide. Single-file
+// programs should use compile_rasm instead.
+pub fn compile_rasm_modules(mods []RasmModule, target ShaderLang) !string {
+	if target != .wgsl && target != .slang {
+		return error('rasm: only WGSL and Slang targets are implemented')
+	}
+	mut programs := []RsProgram{}
+	mut names := map[string]bool{}
+	for m in mods {
+		if m.name == '' {
+			return error('rasm: a module needs a name')
+		}
+		if names[m.name] {
+			return error('rasm: duplicate module `${m.name}`')
+		}
+		names[m.name] = true
+		prog := parse_rasm(m.src) or { return error('rasm module ${m.name}: ${err}') }
+		programs << prog
+	}
+	mut maps := []map[string]string{}
+	for i, prog in programs {
+		for imp in prog.imports {
+			if imp == mods[i].name {
+				return error('rasm module ${mods[i].name}: cannot import itself')
+			}
+			if !names[imp] {
+				return error('rasm module ${mods[i].name}: unknown import `${imp}`')
+			}
+		}
+		maps << exported_map(programs[i], mods[i].name)
+	}
+	mut out := ''
+	for i in 0 .. programs.len {
+		out += '// module ${mods[i].name}\n'
+		emitted := emit_program(programs[i], target) or { return err }
+		out += mangle_output(emitted, maps[i])
+		out += '\n\n'
+	}
+	for out.len > 0 && out[out.len - 1] == u8(10) {
+		out = out[0..out.len - 1]
 	}
 	return out
 }

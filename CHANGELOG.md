@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.0.35] - 2026-11-30
+
+### Added (parallel roadmap push, one integration commit)
+- P5: sokol-backed audio device with fallible config/submit/query APIs,
+  immediate-mode UI with click arbitration and stable scoped IDs, and a
+  profiler with markers, counters, frame timing and bounded capture.
+- P7: `MetalBackend` and `Dx12Backend` device paths behind `-d metal_native` /
+  `-d dx12_native`; default builds stay portable and report "not linked".
+  Link/runtime verification on macOS/D3D12 hardware is not claimed.
+- Native Vulkan scene renderer: `backend.vulkan_render_scene` performs a full
+  render pass, indexed draws and host readback; verified on a real GPU with a
+  4×4 all-red pixel assert via `tools/verify_vulkan_scene.v`.
+- RS language: `for` ranges/`for cond`, `enum` + `match`, `array<T,N>` with
+  constant-index checks, `texture2d<T>`/`sampler` + `@group`/`@binding`,
+  `import`/`pub`/`export` module composition, lowered by both emitters.
+- Slang compiler bindings: `slangc` compile to SPIR-V/WGSL/DXIL plus reflection
+  JSON parsing and query helpers; verified with `tools/verify_slang_compile.v`.
+- Advanced rendering: generation-safe bindless descriptor heap, real CPU BVH
+  with ray intersection, meshlet partitioning, and honest capability queries
+  (GPU RT/mesh-shader execution is not claimed).
+- Playable coin-chase demo (`examples/game.v`) with controls, HUD, audio and
+  restart; `docs/DEMO.md` records the design and vpm publish checklist.
+  Publishing itself was NOT performed. Removed the obsolete `slang_backend.v`
+  placeholder that conflicted with the real `SlangCompiler`.
+
 ## [0.0.34] - 2026-11-29
 
 ### Fixed (first adversarial review of increment 2)

@@ -47,10 +47,16 @@ v install --git https://github.com/harfara/harfara
 v run examples/lit3d.v            # forward PBR
 v run examples/shadow3d.v         # shadowed PBR (light 0 casts shadows)
 v run examples/deferred.v         # deferred shading + texture-based IBL
+v run examples/game.v             # playable coin-chase demo (controls in README)
 ```
 
 Set `RASMARA_ENV_HDR=<file.hdr>` to replace the generated IBL environment with
 a Radiance RGBE equirectangular image.
+
+The game demo accepts `RASMARA_FONT=<file.ttf>` for text metrics; no font file
+is needed to run it. Its HUD glyphs use a built-in bitmap font because the
+shipped text module has no draw primitive. CI currently runs `v fmt -l`, `v vet`
+and `v test` only; it does not build examples.
 
 Each example opens a window; closing it exits cleanly. If an assertion dialog
 appears, sokol rejected a call — build a diagnostic with a file logger to see
