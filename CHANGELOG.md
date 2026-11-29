@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.32] - 2026-11-29
+
+### Fixed (fourth adversarial review round)
+- Removed non-WGSL `@builtin` names (`sample_position`, `frag_coord`) from
+  the accepted set; kept `sample_index` / `sample_mask`.
+- Dotted assignment targets now resolve every segment, so vector component
+  writes (`out.p.x = 1.0`) are valid and unknown fields are caught.
+- Stage attributes cannot decorate a return type; separate tests now pin the
+  arity and field-placement checks independently.
+- Composite literal conversions (matN, bool) and scalar→vector binary/call
+  expressions are rejected; undeclared names inside expressions are diagnosed.
+- A function cannot reuse a struct name.
+
 ## [0.0.31] - 2026-11-29
 
 ### Fixed (third adversarial review round)

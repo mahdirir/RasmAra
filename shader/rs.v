@@ -297,7 +297,7 @@ fn (mut p RsParser) parse_program() !RsProgram {
 		} else if p.peek().kind == .annotation || p.peek().text == 'fn' {
 			name_t := p.peek()
 			f := p.parse_fn() or { return err }
-			if f.name in p.fn_names {
+			if f.name in p.fn_names || f.name in p.structs {
 				return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate function `${f.name}`')
 			}
 			p.fn_names[f.name] = true
@@ -353,8 +353,6 @@ fn (mut p RsParser) parse_annotation() !string {
 		'frag_depth',
 		'sample_index',
 		'sample_mask',
-		'sample_position',
-		'frag_coord',
 	])) {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown @builtin name')
 	}
@@ -438,7 +436,12 @@ fn (mut p RsParser) parse_fn() !RsFn {
 	p.expect(')') or { return err }
 	p.expect('->') or { return err }
 	if p.peek().kind == .annotation {
-		f.ret_attrs << p.parse_annotation() or { return err }
+		a := p.parse_annotation() or { return err }
+		n := a.split('(')[0]
+		if n == '@vertex' || n == '@fragment' {
+			return error('rasm: line ${name_t.line}, col ${name_t.col}: ${n} cannot decorate a return type')
+		}
+		f.ret_attrs << a
 	}
 	f.ret_type = p.parse_type() or { return err }
 	p.current_ret = f.ret_type
@@ -462,6 +465,7 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 		s.expr = p.parse_expr() or { return err }
 		check_assignment('return', p.current_ret, s.expr, s.line, pos_t.col) or { return err }
 		validate_expr(s.expr, s.line, pos_t.col) or { return err }
+		p.check_expr_paths(s.expr, s.line, pos_t.col) or { return err }
 		return s
 	}
 	if p.peek().text == 'let' || p.peek().text == 'mut' {
@@ -485,6 +489,7 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 			s.expr = p.parse_expr() or { return err }
 			check_assignment(s.name, s.typ, s.expr, name_t.line, name_t.col) or { return err }
 			validate_expr(s.expr, name_t.line, name_t.col) or { return err }
+			p.check_expr_paths(s.expr, name_t.line, name_t.col) or { return err }
 		}
 		p.vars[s.name] = s.typ
 		return s
@@ -509,25 +514,68 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 	s.expr = p.parse_expr() or { return err }
 	parts := target.split('.')
 	base := parts[0]
-	typ := p.vars[base] or {
-		return error('rasm: line ${target_t.line}, col ${target_t.col}: undeclared `${base}`')
-	}
-	mut check_typ := typ
-	if parts.len > 1 && typ.name in p.structs {
-		mut found := false
-		for f in p.structs[typ.name] {
-			if f.name == parts[1] {
-				check_typ = f.typ
-				found = true
-			}
-		}
-		if !found {
-			return error('rasm: line ${target_t.line}, col ${target_t.col}: unknown field `${parts[1]}`')
-		}
-	}
+	check_typ := resolve_path(p, parts, target_t.line, target_t.col) or { return err }
 	check_assignment(base, check_typ, s.expr, target_t.line, target_t.col) or { return err }
+	p.check_expr_paths(s.expr, target_t.line, target_t.col) or { return err }
 	validate_expr(s.expr, target_t.line, target_t.col) or { return err }
 	return s
+}
+
+// resolve_path checks a dotted name against the declared variables, structs
+// and vector components. It is the single decision point for both assignment
+// targets and paths used inside expressions.
+fn resolve_path(p &RsParser, parts []string, line int, col int) !RsType {
+	base := parts[0]
+	mut typ := p.vars[base] or {
+		return error('rasm: line ${line}, col ${col}: undeclared `${base}`')
+	}
+	for i in 1 .. parts.len {
+		segment := parts[i]
+		if typ.name in p.structs {
+			mut found := false
+			for f in p.structs[typ.name] {
+				if f.name == segment {
+					typ = f.typ
+					found = true
+				}
+			}
+			if !found {
+				return error('rasm: line ${line}, col ${col}: unknown field `${segment}`')
+			}
+		} else if typ.name.starts_with('vec') && segment in [
+			'x',
+			'y',
+			'z',
+			'w',
+			'r',
+			'g',
+			'b',
+			'a',
+		] {
+			typ = RsType{ name: 'f32' }
+		} else {
+			return error('rasm: line ${line}, col ${col}: unknown field `${segment}`')
+		}
+	}
+	return typ
+}
+
+fn (p &RsParser) check_expr_paths(expr &RsExpr, line int, col int) ! {
+	if expr.kind == .path {
+		resolve_path(p, expr.text.split('.'), line, col) or { return err }
+	}
+	if expr.kind == .binary {
+		p.check_expr_paths(expr.left, line, col) or { return err }
+		p.check_expr_paths(expr.right, line, col) or { return err }
+	}
+	if expr.kind == .group {
+		p.check_expr_paths(expr.inner, line, col) or { return err }
+	}
+	if expr.kind == .call {
+		for a in expr.args {
+			p.check_expr_paths(a, line, col) or { return err }
+		}
+	}
 }
 
 fn unwrap_group(expr &RsExpr) &RsExpr {
@@ -539,7 +587,9 @@ fn unwrap_group(expr &RsExpr) &RsExpr {
 
 fn check_assignment(name string, typ RsType, expr &RsExpr, line int, col int) ! {
 	e := unwrap_group(expr)
-	if typ.name.starts_with('vec') && e.kind == .literal {
+	composite := typ.name.starts_with('vec') || typ.name.starts_with('mat') || typ.name == 'bool'
+	if composite && (e.kind == .literal || e.kind == .binary
+		|| (e.kind == .call && !e.text.starts_with('vec') && !e.text.starts_with('mat'))) {
 		return error('rasm: line ${line}, col ${col}: implicit conversion of scalar to ${typ.name} for `${name}`')
 	}
 	if typ.name == 'f32' && has_int_literal(expr) {
