@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.0.34] - 2026-11-29
+
+### Fixed (first adversarial review of increment 2)
+- `if` conditions now run the same path/expression validation as other
+  statements; parenthesized conditions work, chained comparisons are rejected.
+- `bool` targets accept `bool(x)` casts and comparison results; cast result
+  types are checked against the declared target.
+- Locals declared in an `if` block are scoped to that block.
+- Slang emitter uses `POSITION` (not `SV_POSITION`) for vertex-input fields
+  and allocates auto `TEXCOORD` slots without colliding with explicit ones.
+
 ## [0.0.33] - 2026-11-29
 
 ### Added (RS increment 2, brief approved before implementation)

@@ -472,14 +472,17 @@ fn (mut p RsParser) parse_fn() !RsFn {
 }
 
 fn (p &RsParser) check_bool_expr(expr &RsExpr, line int, col int) ! {
-	if expr.kind == .binary && expr.op in ['>', '<', '>=', '<=', '==', '!='] {
+	e := unwrap_group(expr)
+	p.check_expr_paths(e, line, col) or { return err }
+	validate_expr(e, line, col) or { return err }
+	if e.kind == .binary && e.op in ['>', '<', '>=', '<=', '==', '!='] {
 		return
 	}
-	if expr.kind == .call && expr.text == 'bool' {
+	if e.kind == .call && e.text == 'bool' {
 		return
 	}
-	if expr.kind == .path {
-		t := resolve_path(p, expr.text.split('.'), line, col) or { return err }
+	if e.kind == .path {
+		t := resolve_path(p, e.text.split('.'), line, col) or { return err }
 		if t.name == 'bool' {
 			return
 		}
@@ -509,10 +512,13 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 		p.check_bool_expr(cond, pos_t.line, pos_t.col) or { return err }
 		s.kind = .if_
 		s.cond = cond
+		saved_vars := p.vars.clone()
 		s.then_body = p.parse_block() or { return err }
+		p.vars = saved_vars.clone()
 		if p.peek().text == 'else' {
 			p.advance()
 			s.else_body = p.parse_block() or { return err }
+			p.vars = saved_vars.clone()
 		}
 		return s
 	}
@@ -644,10 +650,19 @@ fn unwrap_group(expr &RsExpr) &RsExpr {
 
 fn check_assignment(name string, typ RsType, expr &RsExpr, line int, col int) ! {
 	e := unwrap_group(expr)
-	composite := typ.name.starts_with('vec') || typ.name.starts_with('mat') || typ.name == 'bool'
+	if e.kind == .call && is_cast_name(e.text) {
+		if e.text != typ.name {
+			return error('rasm: line ${line}, col ${col}: implicit conversion of ${e.text} to ${typ.name} for `${name}`')
+		}
+		return // an explicit cast to the declared type is always allowed
+	}
+	composite := typ.name.starts_with('vec') || typ.name.starts_with('mat')
 	if composite && (e.kind == .literal || e.kind == .binary
 		|| (e.kind == .call && !e.text.starts_with('vec') && !e.text.starts_with('mat'))) {
 		return error('rasm: line ${line}, col ${col}: implicit conversion of scalar to ${typ.name} for `${name}`')
+	}
+	if typ.name == 'bool' && (e.kind == .literal || (e.kind == .binary && !is_comparison(e))) {
+		return error('rasm: line ${line}, col ${col}: implicit conversion of scalar to bool for `${name}`')
 	}
 	if typ.name == 'f32' && has_int_literal(expr) {
 		return error('rasm: line ${line}, col ${col}: implicit conversion of integer literal to f32 for `${name}`')
@@ -727,11 +742,19 @@ fn (mut p RsParser) parse_expr() !&RsExpr {
 	return p.parse_comparison() or { return err }
 }
 
+fn is_comparison(e &RsExpr) bool {
+	return e.kind == .binary && e.op in ['>', '<', '>=', '<=', '==', '!=']
+}
+
 fn (mut p RsParser) parse_comparison() !&RsExpr {
+	t := p.peek()
 	mut left := p.parse_additive() or { return err }
 	for p.peek().text in ['>', '<', '>=', '<=', '==', '!='] {
 		op := p.advance().text
 		right := p.parse_additive() or { return err }
+		if is_comparison(left) || is_comparison(right) {
+			return error('rasm: line ${t.line}, col ${t.col}: chained comparisons are not supported')
+		}
 		mut node := &RsExpr{ kind: .binary, op: op }
 		node.left = left
 		node.right = right
@@ -990,9 +1013,10 @@ fn type_str(t RsType) string {
 	return t.name
 }
 
-fn slang_semantic(attr string, index int) string {
+fn slang_semantic(attr string, index int, role string) string {
 	if attr == '@builtin(position)' {
-		return 'SV_POSITION'
+		// SV_POSITION is an output semantic; vertex inputs use POSITION
+		return if role == 'input' { 'POSITION' } else { 'SV_POSITION' }
 	}
 	if attr.starts_with('@location(') {
 		return 'TEXCOORD${attr['@location('.len..attr.len - 1]}'
@@ -1004,16 +1028,41 @@ fn slang_semantic(attr string, index int) string {
 // by the Slang compiler), with semantics and entry-point attributes.
 fn emit_slang(prog &RsProgram) !string {
 	mut out := ''
+	// Slang/HLSL semantics must distinguish vertex inputs from outputs
+	mut roles := map[string]string{}
+	for f in prog.fns {
+		if f.stage == 'vertex' {
+			if f.param_type.name != '' {
+				roles[f.param_type.name] = 'input'
+			}
+			if f.ret_type.name != '' {
+				roles[f.ret_type.name] = 'output'
+			}
+		}
+	}
 	for s in prog.structs {
 		out += 'struct ${s.name} {\n'
+		mut used := []int{}
+		for f in s.fields {
+			for a in f.attrs {
+				if a.starts_with('@location(') {
+					used << a['@location('.len..a.len - 1].int()
+				}
+			}
+		}
 		for i, f in s.fields {
 			mut semantic := ''
 			if f.attrs.len > 0 {
-				semantic = slang_semantic(f.attrs[0], i)
+				semantic = slang_semantic(f.attrs[0], i, roles[s.name])
 			} else if f.name == 'position' {
 				semantic = 'POSITION'
 			} else {
-				semantic = 'TEXCOORD${i}'
+				mut loc := 0
+				for loc < 64 && loc in used {
+					loc++
+				}
+				semantic = 'TEXCOORD${loc}'
+				used << loc
 			}
 			out += '  ${slang_type(f.typ)} ${f.name} : ${semantic};\n'
 		}
