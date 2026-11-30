@@ -1,5 +1,47 @@
 # Changelog
 
+## [Unreleased] - 2026-11-30
+
+### Added (Rasm language semantics)
+- Normative `LANGUAGE_SPEC.md` and `DECISIONS.md`: bounds/zero-read/discard-write,
+  index overflow interaction, column-major matrix convention and ABI, host ABI
+  (`bool` excluded), relaxed atomics and ordering/scopes, barrier visibility and
+  uniformity, portable-core/capability classification, and the discrepancy matrix
+  against implementation, docs and PR #39.
+- Frontend semantic validation for all four areas, explicit WGSL guarded indexing
+  (reads and compound writes), matrix constructor expansion, compute builtin and
+  workgroup-size checks, conservative uniformity rejection and capability
+  diagnostics. `shader/layout.v` implements the WGSL-compatible layout algorithm.
+
+### Changed (semantics)
+- `ShaderArtifact` schema bumped 1 -> 2 to carry `required_capabilities`,
+  `workgroup_size` and computed resource layouts. `slangc` invocations now pass
+  `-matrix-layout-column-major` explicitly. Slang lowers relaxed atomics and
+  barriers through typed `Atomic<T>` methods and group/device barrier intrinsics;
+  explicit-component matrix constructors are rejected instead of relying on defaults.
+- Generic constructor spelling `matN<f32>(...)` is now accepted in expressions.
+
+### Added (shader toolchain architecture)
+- Versioned, runtime-neutral `ShaderArtifact` contract (`shader/artifact.v`,
+  schema 2) with entry points, resource group/binding metadata and source-located
+  diagnostics; `compile_rasm_artifact` derives it from the same AST as the
+  emitted code with one parse, and `SlangReflection.to_artifact` adapts Slang
+  JSON without leaking tool types into the generic API.
+- Standalone `tools/rasmc.v` command interface and
+  `examples/independent_shader_consumer.v` plus
+  `tools/verify_independent_consumer.v`, which builds the consumer against a
+  copy of ONLY the shader sources (no RasmAra runtime).
+- `ShaderCache.compile(target)` adapter to the authoritative compiler and
+  new artifact/independence/emitter-consistency tests.
+
+### Changed
+- The legacy `lex()` is now a typed view over the authoritative tokenizer;
+  `transpile()` remains only as a documented non-compiling compatibility helper.
+- GOAL, SPEC, ROADMAP, API, USAGE and README document the reusable compiler
+  boundary and the cross-cutting Shader Toolchain track; the product phases and
+  public shader APIs are unchanged. Compute text lowering (WGSL and Slang)
+  is implemented for the portable subset; target execution is not claimed.
+
 ## [0.0.35] - 2026-11-30
 
 ### Added (parallel roadmap push, one integration commit)

@@ -10,6 +10,13 @@ RasmAra is to graphics what [HarfAra](https://github.com/harfara/harfara) is to 
 ## Status
 
 Phase 0 (skeleton). See [ROADMAP.md](ROADMAP.md) and [GOAL.md](GOAL.md).
+Rasm language semantics are normative in [LANGUAGE_SPEC.md](LANGUAGE_SPEC.md),
+with decisions and the PR #39 discrepancy matrix in [DECISIONS.md](DECISIONS.md).
+RasmShader is a reusable shader frontend: another V project can use
+`rasmara.shader` to parse, validate and compile `.rasm` files without a device
+or window. Slang remains the advanced compiler infrastructure. The
+cross-cutting Shader Toolchain track in ROADMAP.md does not change the product
+phases.
 
 ## Quick start
 
@@ -82,7 +89,7 @@ v install --git https://github.com/harfara/harfara
 | `rasmara.audio` | audio (P5) |
 | `rasmara.ui` | UI (P5+) |
 | `rasmara.debug` | validation, markers, capture |
-| `rasmara.shader` | Slang + RasmShader (RS) compiler |
+| `rasmara.shader` | RasmShader frontend + Slang toolchain (reusable, no graphics runtime) |
 
 ## Build & test
 

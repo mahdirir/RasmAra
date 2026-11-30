@@ -1,0 +1,149 @@
+import shader
+
+fn sem_ok(src string, target shader.ShaderLang) string {
+	return shader.compile_rasm(src, target) or { panic(err.msg()) }
+}
+
+fn sem_err(src string, target shader.ShaderLang) string {
+	out := shader.compile_rasm(src, target) or { return err.msg() }
+	panic('expected an error, got: ${out}')
+}
+
+const compute_base = 'var<workgroup> tile: array<f32, 16>\nvar<workgroup> counter: atomic<u32>\n@compute\n@workgroup_size(16, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n'
+
+fn test_static_bounds_rejected() {
+	base := 'let data: array<f32, 4>\n@vertex\nfn f(@builtin(vertex_index) gid: u32) -> @builtin(position) vec4<f32> {\n let v: f32 = data['
+	for idx in ['4', '1.5'] {
+		msg := sem_err('${base}${idx}]\n return vec4(v, 0.0, 0.0, 1.0)\n}\n', .wgsl)
+		assert msg.contains('RS_BND_') || msg.contains('out of bounds'), 'idx ${idx}: ${msg}'
+	}
+}
+
+fn test_dynamic_read_is_guarded_without_early_exit() {
+	out := sem_ok('let data: array<f32, 4>\n@vertex\nfn f(@builtin(vertex_index) gid: u32) -> @builtin(position) vec4<f32> {\n let v: f32 = data[gid]\n return vec4(v, 0.0, 0.0, 1.0)\n}\n', .wgsl)
+	assert out.contains('var v: f32 = 0.0;'), out
+	assert out.contains('if u32(gid) < 4 { v = data[gid]; }'), out
+	assert !out.contains('return;'), 'guard must not be an early exit'
+}
+
+fn test_compound_write_is_guarded() {
+	src := '${compute_base} tile[gid.x] += 1.0\n}\n'
+	out := sem_ok(src, .wgsl)
+	assert out.contains('if u32(gid.x) < 16 {'), out
+	assert out.contains('tile[gid.x] += 1.0;'), out
+	assert !out.contains('return;'), 'guard must not introduce a return'
+}
+
+fn test_complex_dynamic_index_rejected() {
+	src := '${compute_base} let v: f32 = tile[atomic_add(counter, 1)]\n}\n'
+	msg := sem_err(src, .wgsl)
+	assert msg.contains('RS_BND_COMPLEX'), msg
+}
+
+fn test_workgroup_size_validation() {
+	msg := sem_err('@compute\n@workgroup_size(0, 1, 1)\nfn main() -> void {\n}\n', .wgsl)
+	assert msg.contains('@workgroup_size'), msg
+	msg2 := sem_err('@compute\n@workgroup_size(16, 16, 2)\nfn main() -> void {\n}\n', .wgsl)
+	assert msg2.contains('portable limit'), msg2
+}
+
+fn test_compute_builtin_stage_validation() {
+	msg := sem_err('@vertex\nfn v(@builtin(global_invocation_id) gid: vec3<u32>) -> @builtin(position) vec4<f32> {\n return vec4(0.0)\n}\n', .wgsl)
+	assert msg.contains('RS_STAGE_BUILTIN'), msg
+}
+
+fn test_atomic_type_and_stage_validation() {
+	msg := sem_err('${compute_base} atomic_add(tile, 1)\n}\n', .wgsl)
+	assert msg.contains('RS_ATOM_TYPE'), msg
+	msg2 := sem_err('struct A { x: f32 }\nlet c: atomic<u32>\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n atomic_add(c, 1)\n return vec4(0.0)\n}\n', .wgsl)
+	assert msg2.contains('RS_ATOM_STAGE') || msg2.contains('undeclared'), msg2
+}
+
+fn test_barrier_stage_and_uniformity_validation() {
+	msg := sem_err('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n workgroup_barrier()\n return vec4(0.0)\n}\n', .wgsl)
+	assert msg.contains('RS_SYNC_STAGE'), msg
+	msg2 := sem_err('${compute_base} if gid.x > 0.0 {\n workgroup_barrier()\n }\n}\n', .wgsl)
+	assert msg2.contains('RS_UNIF_DIVERGENT'), msg2
+	msg3 := sem_err('${compute_base} return;\n workgroup_barrier()\n}\n', .wgsl)
+	assert msg3.contains('RS_UNIF_EARLY_EXIT'), msg3
+}
+
+fn test_workgroup_is_not_zero_initialized() {
+	msg := sem_err('var<workgroup> tile: array<f32, 16> = 0.0\n@compute\n@workgroup_size(16, 1, 1)\nfn main() -> void {\n}\n', .wgsl)
+	assert msg.contains('no initializer'), msg
+}
+
+fn test_matrix_scalar_constructor_expansion() {
+	for n in [2, 3, 4] {
+		src := 'struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let m: mat${n}<f32> = mat${n}<f32>(2.0)\n return vec4(in.x, 0.0, 0.0, 1.0)\n}\n'
+		out := sem_ok(src, .wgsl)
+		assert out.contains('mat${n}x${n}<f32>('), out
+		assert out.contains('vec${n}<f32>('), 'column vectors for mat${n}: ${out}'
+	}
+}
+
+fn test_matrix_transpose_validation() {
+	src := 'struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let t: mat2<f32> = transpose(mat2<f32>(1.0))\n return vec4(in.x, 0.0, 0.0, 1.0)\n}\n'
+	out := sem_ok(src, .wgsl)
+	assert out.contains('transpose('), out
+	msg := sem_err('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let t: f32 = transpose(in.x)\n return vec4(in.x, 0.0, 0.0, 1.0)\n}\n', .wgsl)
+	assert msg.contains('RS_MAT_TYPE'), msg
+}
+
+fn test_bool_not_host_shareable() {
+	msg := sem_err('struct A { flag: bool }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n return vec4(0.0)\n}\n', .wgsl)
+	assert msg.contains('RS_ABI_BOOL'), msg
+}
+
+fn test_slang_lowers_portable_atomics_and_barriers() {
+	out := sem_ok('${compute_base} atomic_add(counter, 1)\n workgroup_barrier()\n}\n', .slang)
+	assert out.contains('counter.add(1)'), out
+	assert out.contains('GroupMemoryBarrierWithGroupSync()'), out
+	assert out.contains('groupshared Atomic<uint> counter'), out
+}
+
+fn test_slang_rejects_unimplemented_capabilities() {
+	msg := sem_err('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let m: mat2<f32> = mat2<f32>(1.0, 3.0, 2.0, 4.0)\n return vec4(m[0][0], 0.0, 0.0, 1.0)\n}\n', .slang)
+	assert msg.contains('slang_matrix_components'), msg
+}
+
+fn test_runtime_storage_array_uses_array_length_guard() {
+	src := '@group(0) @binding(0) var<storage, read_write> data: array<f32>\n@compute\n@workgroup_size(16, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n data[gid.x] = data[gid.x] + 1.0\n}\n'
+	out := sem_ok(src, .wgsl)
+	assert out.contains('var<storage, read_write> data: array<f32>;'), out
+	assert out.contains('u32(gid.x) < arrayLength(&data)'), out
+	msg := sem_err(src, .slang)
+	assert msg.contains('runtime_array'), msg
+}
+
+fn test_uniformity_propagates_through_bindings_and_loops() {
+	msg := sem_err('${compute_base} let x: u32 = gid.x\n if x > 0 {\n workgroup_barrier()\n }\n}\n', .wgsl)
+	assert msg.contains('RS_UNIF_DIVERGENT'), msg
+	msg2 := sem_err('${compute_base} for i in gid.x .. gid.x + 1 {\n workgroup_barrier()\n }\n}\n', .wgsl)
+	assert msg2.contains('RS_UNIF_DIVERGENT'), msg2
+	out := sem_ok('${compute_base} let x: u32 = 1\n if x > 0 {\n workgroup_barrier()\n }\n}\n', .wgsl)
+	assert out.contains('workgroupBarrier();'), out
+}
+
+fn test_exit_after_all_barriers_is_allowed() {
+	out := sem_ok('${compute_base} workgroup_barrier()\n return\n}\n', .wgsl)
+	assert out.contains('workgroupBarrier();') && out.contains('return;'), out
+}
+
+fn test_matrix_constructor_arity_rejected() {
+	msg := sem_err('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let m: mat2<f32> = mat2<f32>(1.0, 2.0, 3.0)\n return vec4(in.x, 0.0, 0.0, 1.0)\n}\n', .wgsl)
+	assert msg.contains('RS_MAT_ARGS'), msg
+}
+
+fn test_artifact_reports_capabilities_layout_and_workgroup() {
+	src := '${compute_base} atomic_add(counter, 1)\n workgroup_barrier()\n}\n'
+	_, art := shader.compile_rasm_artifact(src, .wgsl) or { panic(err.msg()) }
+	assert art.schema_version == shader.artifact_schema_version
+	assert art.required_capabilities.len == 0, 'portable atomics/barriers need no capability'
+	assert art.workgroup_size[0] == 16 && art.workgroup_size[1] == 1 && art.workgroup_size[2] == 1
+	assert art.layouts.len == 2
+	for l in art.layouts {
+		assert l.name == 'tile' || l.name == 'counter'
+		assert l.align == 16 || l.align == 4
+	}
+}

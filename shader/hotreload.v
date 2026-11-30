@@ -2,6 +2,8 @@
 // Use of this source code is governed by an MIT license.
 
 // rasmara.shader hot-reload: re-transpile a shader file when it changes on disk.
+// This is RasmAra-side integration (file watching and caching), not part of the
+// reusable compiler. Use `compile` when validated target code is wanted.
 module shader
 
 import os
@@ -11,7 +13,9 @@ pub mut:
 	path     string
 	last_mod i64
 	source   string
-	wgsl     string
+	// wgsl holds the legacy textual normalisation of source. It is not
+	// validated; `compile` uses the authoritative frontend instead.
+	wgsl string
 }
 
 // new_shader_cache loads + transpiles a shader file.
@@ -38,7 +42,14 @@ pub fn (mut sc ShaderCache) check() bool {
 	return false
 }
 
-// wgsl_source returns the current transpiled WGSL.
+// wgsl_source returns the current (legacy, unvalidated) transpiled WGSL.
 pub fn (sc &ShaderCache) wgsl_source() string {
 	return sc.wgsl
+}
+
+// compile lowers the cached source through the authoritative RasmShader
+// frontend. Unlike wgsl_source it type-checks the source and reports errors
+// with line and column, and it never needs a graphics device.
+pub fn (sc &ShaderCache) compile(target ShaderLang) !string {
+	return compile_rasm(sc.source, target)
 }

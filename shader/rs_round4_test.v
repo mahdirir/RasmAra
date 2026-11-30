@@ -11,7 +11,8 @@ fn ok4(src string) string {
 
 // 1: only real WGSL builtin names may be emitted.
 fn test_invalid_builtins_rejected() {
-	for name in ['sample_position', 'frag_coord'] {
+	// frag_coord is a valid fragment builtin; use genuinely unknown names here.
+	for name in ['sample_position', 'not_a_builtin'] {
 		msg := err4('struct A { @builtin(${name}) p: f32 }\n')
 		assert msg.contains('@builtin'), 'accepted ${name}: ${msg}'
 	}

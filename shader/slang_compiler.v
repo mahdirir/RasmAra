@@ -305,7 +305,20 @@ fn (c &SlangCompiler) prepare_source(slang_source string) !string {
 }
 
 fn (c &SlangCompiler) base_args(src string, target SlangTarget, out string) []string {
+	// Rasm's normative matrix layout is column-major. slangc's CLI default is
+	// a legacy column-major setting that may change, and the Slang API default
+	// is row-major, so the profile must be requested explicitly (SPEC §4,
+	// LANGUAGE_SPEC.md §5.3). A caller-supplied layout flag wins.
 	mut args := [c.slangc_path, src, '-target', target.cli_name()]
+	mut has_layout := false
+	for extra in c.extra_args {
+		if extra == '-matrix-layout-column-major' || extra == '-matrix-layout-row-major' {
+			has_layout = true
+		}
+	}
+	if !has_layout {
+		args << '-matrix-layout-column-major'
+	}
 	if c.entry_point != '' {
 		args << '-entry'
 		args << c.entry_point
@@ -369,6 +382,57 @@ pub fn (c &SlangCompiler) compile_with_reflection(slang_source string, target Sl
 	raw := os.read_file(json_path) or { return error('slang: cannot read reflection JSON: ${err}') }
 	r := json2.decode[SlangReflection](raw) or { return error('slang: invalid reflection JSON: ${err}') }
 	return data.bytes(), r
+}
+
+fn portable_stage(s SlangStage) ShaderStage {
+	match s {
+		.vertex { return .vertex }
+		.fragment { return .fragment }
+		.compute { return .compute }
+		else {}
+	}
+	return .unknown
+}
+
+fn portable_kind(kind string) ResourceKind {
+	match kind {
+		'constantBuffer' { return .constant_buffer }
+		'texture', 'texture2D' { return .texture }
+		'sampler', 'samplerState' { return .sampler }
+		'storageBuffer' { return .storage_buffer }
+		else {}
+	}
+	return .unknown
+}
+
+// to_artifact adapts tool-specific Slang reflection to the runtime-neutral
+// artifact contract. This is the only place Slang reflection spells leak into
+// the generic metadata API; `kind` stays unknown when slangc reports only a
+// generic descriptorTableSlot instead of a concrete resource type.
+pub fn (r &SlangReflection) to_artifact(target SlangTarget) ShaderArtifact {
+	mut entries := []EntryPointInfo{}
+	for e in r.entry_points {
+		entries << EntryPointInfo{
+			name:  e.name
+			stage: portable_stage(stage_from_string(e.stage))
+		}
+	}
+	mut resources := []ResourceInfo{}
+	for p in r.resources() {
+		resources << ResourceInfo{
+			name:      p.name
+			kind:      portable_kind(p.binding.kind)
+			tool_kind: p.binding.kind
+			group:     p.binding.group()
+			binding:   p.binding.binding_index()
+		}
+	}
+	return ShaderArtifact{
+		generator:    'slangc'
+		target:       target.cli_name()
+		entry_points: entries
+		resources:    resources
+	}
 }
 
 // compile_rasm_to_binary lowers Tier-1 RasmShader to Slang and compiles it to

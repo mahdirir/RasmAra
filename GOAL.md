@@ -24,6 +24,19 @@ gaps concrete: `rasmara.input` has no key queries yet, so input arrives through
 call, so the HUD glyphs are stamped through `rasmara.draw2d`. See
 [docs/DEMO.md](docs/DEMO.md).
 
+## Product independence
+
+RasmAra is an independent graphics/game library. Its phase ordering, milestones
+and user-facing rendering goals are unchanged by the shader-toolchain work.
+RasmShader is a reusable shader language frontend that RasmAra consumes through
+a clean compiler interface; RasmAra does not own the compiler's whole lifecycle
+and RasmShader does not depend on RasmAra's renderer, windowing, scene, assets,
+materials or runtime. Slang remains the advanced compilation infrastructure:
+RasmShader lowers to Slang rather than growing its own collection of hardware
+backends. Generic GPU compute infrastructure is not a primary RasmAra objective;
+a future Compute profile of RasmShader is an optional extension that RasmAra
+will adopt only where it improves rendering, simulation or game capabilities.
+
 ## Scope
 
 In scope:
@@ -36,7 +49,11 @@ In scope:
 Out of scope (separate modules / not this library):
 - ECS, physics, networking, a full editor.
 - A new driver-level API (Vulkan/Metal/DX12 are fixed by vendors).
+- A generic GPU compute framework, V's heterogeneous-compute RFC, or a mandatory
+  `.vcompute` project format.
 
 ## Non-goals
 - Boiling the ocean: ship P0-P2 ("better gg") first; everything after is additive.
 - Inventing a shader backend: RS lowers to Slang, which already targets everything.
+- Making ordinary RasmAra builds depend on Slang, Vulkan SDK or other optional
+  shader tools, or delaying core rendering milestones for compiler work.

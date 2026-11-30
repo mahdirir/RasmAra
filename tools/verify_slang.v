@@ -31,10 +31,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 '
 
 const branching = '
-struct A { x: f32; flag: bool }
+// bool is not host-shareable in the Rasm ABI; use an integer stage flag.
+struct A { x: f32; flag: i32 }
 @fragment
 fn fs_main(in: A) -> @location(0) vec4<f32> {
- if in.flag {
+ if in.flag > 0 {
   let b: i32 = i32(1.5)
   return vec4(f32(b), 0.0, 0.0, 1.0)
  } else {

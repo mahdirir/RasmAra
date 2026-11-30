@@ -19,7 +19,7 @@ Companion to GOAL.md, ROADMAP.md, API.md. This is the contract; implementation f
 | Windowing (P1) | sokol (bundled) | replace gradually |
 | Audio (P5) | miniaudio (to be bundled) | single-header |
 | Model loading (P3) | cgltf (to be bundled) | glTF 2.0 |
-| Shaders | Slang (bundled prebuilt) | primary; RS transpiler on top |
+| Shaders | Slang (`slangc`, optional external tool) | primary; RS lowers to it; text lowering needs no tool |
 
 ## 1. Module layout and dependency direction
 
@@ -30,11 +30,34 @@ rasmara.draw2d, rasmara.text, rasmara.mesh, rasmara.material, rasmara.scene,
 rasmara.asset, rasmara.audio, rasmara.ui, rasmara.debug, rasmara.shader.
 
 Dependency direction (no cycles):
-core <- math <- backend <- {window, input, draw2d, ...}
-scene <- {mesh, material}; text <- harfara; shader standalone.
+core <- maths <- backend <- {window, input, draw2d, ...}
+scene <- {mesh, material}; text <- harfara.
+
+    RasmAra application / graphics / game library
+                    |
+                    v
+          RasmAra shader integration (`rasmara.shader`:
+          file caching, hot reload; pipeline artifact
+          selection is a future integration responsibility)
+                    |
+                    v
+            Reusable RasmShader compiler (same module, no device)
+                    |
+                    v
+       Slang / WGSL emitters -> external tools (slangc, shdc)
+
+`rasmara.shader` is the exception to the "rendering modules depend on the
+compiler" rule: its non-test sources import only V stdlib modules (`os`,
+`json2`, `time`). They import no `rasmara.*` module at all, so the compiler can
+be copied or installed independently of the graphics runtime. `tools/verify_independent_consumer.v` enforces that property: it builds an
+unchanged consumer against a copy containing ONLY `shader/*.v` (non-test).
+RasmAra-specific integration stays in the same module as thin adapters
+(`ShaderCache` and, when implemented, shader asset/pipeline selection), never
+inside the frontend.
 
 Backend sub-backends (sokol/wgpu/vulkan/metal/dx12) are files inside rasmara.backend,
-not nested modules, to follow V's one-level convention.
+not nested modules, to follow V's one-level convention. No module is split
+without a concrete reuse, testability, dependency-isolation or ownership win.
 
 ## 2. Level B - mid-level API
 
@@ -282,7 +305,11 @@ OpenGL, CUDA, WebGPU, CPU, and supports modules, generics, interfaces, autodiff.
 - Modules: import, export, pub.
 - Attributes (WGSL-style): @vertex, @fragment, @compute, @builtin, @location,
   @group, @binding.
-- Capability gating inherited from Slang.
+- Capability gating is explicit: Rasm capabilities are reported in artifact
+  metadata and unsupported target/profile pairs are rejected with diagnostics.
+  Portable atomics/barriers are implemented on both emitters; CAS result
+  structs, explicit-component matrix constructors on Slang and runtime arrays
+  on Slang are currently gated capabilities.
 
 Example:
 
@@ -305,10 +332,81 @@ Example:
 
 ### Compilation pipeline
 1. RS front-end (V): lex + parse .rasm -> AST.
-2. Lowering: RS AST -> Slang source (or WGSL for trivial subset).
-3. Slang compiler (bundled) -> SPIR-V / DXIL / MSL / WGSL.
-4. Reflection extraction -> binding metadata (V structs + binding indices) fed to CPU side.
-5. Hot reload in debug builds (file watcher -> recompile -> swap pipeline).
+2. Lowering: RS AST -> Slang source (or WGSL for the supported subset).
+3. Slang compiler (`slangc`, external/optional) -> SPIR-V / DXIL / MSL / WGSL.
+4. Tool reflection is adapted into the versioned, runtime-neutral artifact
+   contract; no runtime object or V-specific type enters the metadata.
+5. RasmAra-side hot reload (file watcher -> recompile -> swap pipeline) is
+   integration code, not part of the reusable compiler.
+
+### Compiler responsibilities and boundaries
+
+| Responsibility | Owner | Reusable without RasmAra runtime? |
+|---|---|---|
+| Lexer, parser, AST, type checks, diagnostics | `rs.v` | yes |
+| Language builtins and attributes | `rs.v` | yes |
+| WGSL emitter and Slang lowering | `rs.v` | yes |
+| Compile target selection (`ShaderLang`) | `shader.v` | yes |
+| Versioned interface metadata | `artifact.v` | yes |
+| External `slangc` invocation and Slang reflection JSON | `slang_compiler.v` | yes (tool optional) |
+| File caching, hot reload (future: pipeline artifact selection) | `hotreload.v` + `rasmara.shader` integration | no, RasmAra-side |
+
+`lex()`/`transpile()` in `rasmshader_compiler.v` are legacy compatibility
+helpers. `lex()` is a typed view over the authoritative tokenizer; `transpile()`
+is a textual `mut` -> `var` normaliser with no validation and is not a
+compilation path. There is exactly one authoritative parser, type checker and
+lowering implementation (`rs.v`).
+
+Public reusable API: `compile_rasm`, `compile_rasm_artifact`, `compile_rasm_modules`,
+`ShaderLang`, `ShaderSource`, the artifact types and helpers, `SlangCompiler`
+with its reflection API, and the `rasmc` command interface (`tools/rasmc.v`).
+RasmAra-specific API: `ShaderCache` and its `compile()` adapter, asset/pipeline
+integration, and build-time verification tools. Both live in `rasmara.shader`
+so existing `import rasmara.shader` users keep working.
+
+### Artifact and metadata contract
+
+`shader/artifact.v` defines `ShaderArtifact` with `artifact_schema_version`
+(currently 2) and `rasm_language_version` (currently `tier1`). It carries the
+target spelling, entry points and their stages, declared resources with
+group/binding indices and computed layouts, required optional capabilities,
+compute workgroup size, and source-located diagnostics. It deliberately contains
+no device handles, module paths, RFC identifiers or host-language types.
+`compile_rasm_artifact` derives it from the same AST as the emitted code with a
+single parse; `SlangReflection.to_artifact` adapts tool-specific reflection for
+callers that ran `slangc`. No persistent manifest format is introduced.
+
+### Toolchain integration
+
+`slangc` is discovered explicitly (`find_slangc`, `VULKAN_SDK` or scoop path) and
+its absence is a normal, skipped check. Ordinary RasmAra builds, tests and
+examples never invoke an external shader compiler. WGSL validation tools and
+`sokol-shdc` remain optional verification steps.
+
+### Normative language semantics
+
+`LANGUAGE_SPEC.md` is the normative source for Rasm language semantics;
+`DECISIONS.md` records the 15 required decisions, the discrepancy matrix and
+target mappings. This section remains the RasmAra architecture summary. The
+following decisions are finalized: guarded zero-read/discard-write indexing,
+column-major square matrices with diagonal scalar constructors and a WGSL-compatible
+host ABI, relaxed atomics with barrier-provided visibility, and conservative
+uniformity validation. `SPEC.md` §4 and the PR #39 companion specification are
+kept semantically aligned with `LANGUAGE_SPEC.md`.
+
+### Compute profile (specified; partially implemented)
+
+`@compute`, `@workgroup_size(x,y,z)`, compute builtins, `var<workgroup>` storage,
+`atomic<i32/u32>` operations and `workgroup_barrier()`/`storage_barrier()` are
+parsed, type-checked and lowered to WGSL with explicit bounds guards and
+uniformity validation. The canonical Slang path lowers the same portable atomics
+and barriers through typed `Atomic<T>` methods and group/device barrier intrinsics,
+verified against WGSL and SPIR-V output. Runtime-sized storage arrays are
+implemented on WGSL with `arrayLength` guards; CAS result structs, stronger memory
+orders and explicit-component matrix constructors on Slang are rejected with
+named capability diagnostics rather than emitting weaker operations. No target
+execution is claimed for compute; the host/runtime synchronization boundary stays
+in RasmAra/V RFC #39 integration, not in the Rasm language.
 
 ### Effort
 - Slang binding + reflection: ~1 month.

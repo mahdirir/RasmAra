@@ -33,3 +33,11 @@ jobs:
         run: v vet .
       - name: Test
         run: v test .
+      - name: RasmShader independent consumer (no graphics runtime)
+        run: v run tools/verify_independent_consumer.v
+      - name: RasmShader command interface
+        run: v run tools/rasmc.v --version
+      - name: RasmShader WGSL validation (skips without naga)
+        run: v run tools/verify_wgsl.v
+      - name: RasmShader Slang compute lowering (skips without slangc)
+        run: v run tools/verify_slang_compute.v

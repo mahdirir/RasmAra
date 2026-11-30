@@ -41,6 +41,67 @@ See SPEC.md for the contract and ROADMAP.md for status.
   equirectangular maps (flat and new-world RLE scanlines)
 
 ## rasmara.shader
+
+The module has a stable reuse boundary: the compiler APIs below import no
+graphics runtime, so another V project can `import rasmara.shader` (or copy the
+`shader/` sources) without a device, window, scene or renderer. RasmAra-specific
+adapters are listed separately. See SPEC.md §4 for dependency direction.
+
+Reusable compiler API (no graphics runtime, Slang optional):
+- `artifact_schema_version int` (= 2), `rasm_language_version string` (= `tier1`)
+- `ShaderArtifact { schema_version, language_version, generator, target,
+  entry_points, resources, required_capabilities, workgroup_size, layouts,
+  diagnostics }`; `new_artifact(target) ShaderArtifact`;
+  `(a &ShaderArtifact) supported() bool`, `entry_point(name) ?EntryPointInfo`,
+  `resource(name) ?ResourceInfo`
+- `ResourceLayout { name, align, size, stride, space }`; `AddressSpace`
+  (`uniform|storage|workgroup|function_`), `LayoutType`, `LayoutField`,
+  `LayoutInfo`, `layout(t, space) !LayoutInfo`, `matrix_layout(dim, space)`,
+  `round_up(value, alignment)` — the normative host/device ABI algorithm.
+- `program_caps(prog) []string`, `has_explicit_matrix_components(prog) bool` —
+  capability reporting used by the compiler and artifact.
+- `EntryPointInfo { name, stage }`, `ShaderStage` (`unknown|vertex|fragment|compute`)
+- `ResourceInfo { name, kind, tool_kind, group, binding }`, `ResourceKind`,
+  `ShaderDiagnostic { severity, message, line, col }`, `DiagnosticSeverity`
+- `parse_diagnostic(msg string) ?ShaderDiagnostic` — converts the frontend's
+  `rasm: line N, col M: ...` errors into source-located diagnostics; returns
+  `none` for errors with no source position.
+- `compile_rasm_artifact(src string, target ShaderLang) !(string, ShaderArtifact)`
+  — one parse yields generated text plus interface metadata; no external tool.
+- `stage_from_rs(stage string) ShaderStage`, `kind_from_rs(typ RsType) ResourceKind`
+- `SlangCompiler`, `SlangTarget`, `SlangStage`, `find_slangc`,
+  `slangc_available`, `SlangReflection` and its queries;
+  `(r &SlangReflection) to_artifact(target SlangTarget) ShaderArtifact` adapts
+  Slang JSON to the generic contract. Slang tooling stays optional.
+- Command interface: `v run tools/rasmc.v --input <file.rasm> [--target wgsl|slang]
+  [--output <file>]`; `--version` reports language and schema versions.
+
+RasmAra-specific integration (not part of the reusable compiler):
+- `ShaderCache` (file caching/hot reload) plus `(sc &ShaderCache) compile(target)
+  !string`, which uses the authoritative frontend; `wgsl_source()` remains the
+  legacy textual normalisation for compatibility.
+- Pipeline/asset selection and build-time verification tools.
+
+Normative semantics are in `LANGUAGE_SPEC.md`; the decision record and
+discrepancy matrix are in `DECISIONS.md`. Tier-1 also accepts
+`@workgroup_size(x,y,z)`, `@builtin(...)` on the single parameter,
+`var<workgroup> name: T`, `atomic<i32/u32>`, the atomic intrinsics,
+`workgroup_barrier()`/`storage_barrier()`, compound assignment, and the
+documented `matN<f32>(...)` constructor spelling. Guarded dynamic indexing is
+emitted for fixed arrays, vectors and matrices; out-of-range reads yield the
+element zero value and writes are discarded. Slang lowers relaxed atomics through
+`Atomic<T>` methods and barriers through group/device barrier intrinsics;
+explicit-component matrix constructors and CAS result structs are rejected with
+named capabilities instead of weakening semantics. `bool` is not host-shareable.
+
+Compatibility notes: `lex()` is now a typed view over the authoritative
+tokenizer (annotation tokens use the full `@name` text); `transpile()` remains a
+legacy textual `mut` -> `var` helper and is not used by the compiler. The artifact
+schema was bumped from 1 to 2 (added capability, workgroup-size and layout
+fields); consumers should reject unknown schema versions. No existing public
+function signature was removed.
+
+Original API entries:
 - `ShaderLang`, `ShaderSource`
 - `compile_rasm(src string, target ShaderLang) !string` — Tier-1 RasmShader
   front-end: lexer + parser + static type checks and two emitters for the
