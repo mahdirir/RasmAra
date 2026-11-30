@@ -172,14 +172,16 @@ from 1 to 2; consumers should reject unknown versions. **Tests:** artifact test.
 The RFC branch is available locally at `C:\Users\MR\Projects\rfcs-work` on
 `rfc-heterogeneous-compute`. Only `rfcs/000-rasmshader-language-spec.md` was
 edited; the V-side `039-heterogeneous-compute.md` and the language RFC
-`000-rasmshader-language.md` were left untouched. Local commit (not pushed):
+`000-rasmshader-language.md` were left untouched. Commit (pushed to
+`origin/rfc-heterogeneous-compute` with user approval, updating PR #39):
 `1ad613648540bf4ea9c7983a92b0ce74a18546a3` —
 "Sync RasmShader companion spec with RasmAra finalized semantics".
 The exact diff is saved as `docs/rfc39-companion-sync.patch`. It resolves the
 §10/§19 guard contradiction, adds matrix constructors/multiplication, barrier
 visibility and uniformity, atomic ordering/scopes, the layout algorithm,
 `bool` ABI exclusion, updated conformance requirements, and marks resolved
-open questions in §28. No claim is made that the external PR was pushed.
+open questions in §28. The PR #39 companion specification is therefore updated; the V-side integration
+RFC was not changed.
 
 ## Verification tiers actually reached
 
