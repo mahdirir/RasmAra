@@ -634,16 +634,45 @@ fn stmt_direct_barrier(s RsStmt) bool {
 	return s.kind == .expr_ && !isnil(s.expr) && expr_is_barrier(s.expr)
 }
 
-fn stmt_barrier_in_value_position(stmts []RsStmt) bool {
+// stmt_barrier_in_value_position returns the line of a barrier used as a value
+// (not a standalone statement), or 0.
+fn stmt_barrier_in_value_position(stmts []RsStmt) int {
 	for s in stmts {
 		if s.kind in [.return_, .let_, .var_, .assign] && !isnil(s.expr) && expr_is_barrier(s.expr) {
-			return true
+			return s.line
 		}
-		if stmt_barrier_in_value_position(s.then_body) || stmt_barrier_in_value_position(s.else_body) || stmt_barrier_in_value_position(s.body) {
-			return true
+		mut ln := stmt_barrier_in_value_position(s.then_body)
+		if ln == 0 {
+			ln = stmt_barrier_in_value_position(s.else_body)
+		}
+		if ln == 0 {
+			ln = stmt_barrier_in_value_position(s.body)
+		}
+		if ln != 0 {
+			return ln
 		}
 	}
-	return false
+	return 0
+}
+
+// first_barrier_line returns the line of the first direct barrier, or 0.
+fn first_barrier_line(stmts []RsStmt) int {
+	for s in stmts {
+		if stmt_direct_barrier(s) {
+			return s.line
+		}
+		mut ln := first_barrier_line(s.then_body)
+		if ln == 0 {
+			ln = first_barrier_line(s.else_body)
+		}
+		if ln == 0 {
+			ln = first_barrier_line(s.body)
+		}
+		if ln != 0 {
+			return ln
+		}
+	}
+	return 0
 }
 
 fn merge_uniform(mut bindings map[string]bool, other map[string]bool) {
@@ -655,7 +684,8 @@ fn merge_uniform(mut bindings map[string]bool, other map[string]bool) {
 // stmt_uniformity propagates uniformity through local bindings and rejects a
 // barrier in control flow whose condition cannot be proven workgroup-uniform.
 // Loop conditions are checked as well as if conditions (LANGUAGE_SPEC §6.3).
-fn stmt_uniformity(stmts []RsStmt, varying []string, mut bindings map[string]bool) bool {
+// It returns the line of the first violation, or 0.
+fn stmt_uniformity(stmts []RsStmt, varying []string, mut bindings map[string]bool) int {
 	for s in stmts {
 		match s.kind {
 			.let_, .var_ {
@@ -671,15 +701,17 @@ fn stmt_uniformity(stmts []RsStmt, varying []string, mut bindings map[string]boo
 			.if_ {
 				cond_uniform := isnil(s.cond) || expr_uniform(s.cond, varying, bindings)
 				if !cond_uniform && (stmt_has_barrier_list(s.then_body) || stmt_has_barrier_list(s.else_body)) {
-					return true
+					return s.line
 				}
 				mut then_b := bindings.clone()
 				mut else_b := bindings.clone()
-				if stmt_uniformity(s.then_body, varying, mut then_b) {
-					return true
+				ln := stmt_uniformity(s.then_body, varying, mut then_b)
+				if ln != 0 {
+					return ln
 				}
-				if stmt_uniformity(s.else_body, varying, mut else_b) {
-					return true
+				ln2 := stmt_uniformity(s.else_body, varying, mut else_b)
+				if ln2 != 0 {
+					return ln2
 				}
 				merge_uniform(mut bindings, then_b)
 				merge_uniform(mut bindings, else_b)
@@ -696,11 +728,12 @@ fn stmt_uniformity(stmts []RsStmt, varying []string, mut bindings map[string]boo
 					cond_uniform = cond_uniform && expr_uniform(s.end, varying, bindings)
 				}
 				if !cond_uniform && stmt_has_barrier_list(s.body) {
-					return true
+					return s.line
 				}
 				mut body_b := bindings.clone()
-				if stmt_uniformity(s.body, varying, mut body_b) {
-					return true
+				ln := stmt_uniformity(s.body, varying, mut body_b)
+				if ln != 0 {
+					return ln
 				}
 				// The loop-carried induction variable may differ per invocation.
 				body_b[s.name] = false
@@ -711,19 +744,27 @@ fn stmt_uniformity(stmts []RsStmt, varying []string, mut bindings map[string]boo
 		if !isnil(s.match_) {
 			for a in s.match_.arms {
 				for c in a.body {
-					if stmt_uniformity([c], varying, mut bindings) {
-						return true
+					ln := stmt_uniformity([c], varying, mut bindings)
+					if ln != 0 {
+						return ln
 					}
 				}
 			}
 		}
 		if s.kind != .if_ && s.kind != .for_range && s.kind != .for_cond {
-			if stmt_uniformity(s.then_body, varying, mut bindings) || stmt_uniformity(s.else_body, varying, mut bindings) || stmt_uniformity(s.body, varying, mut bindings) {
-				return true
+			mut ln := stmt_uniformity(s.then_body, varying, mut bindings)
+			if ln == 0 {
+				ln = stmt_uniformity(s.else_body, varying, mut bindings)
+			}
+			if ln == 0 {
+				ln = stmt_uniformity(s.body, varying, mut bindings)
+			}
+			if ln != 0 {
+				return ln
 			}
 		}
 	}
-	return false
+	return 0
 }
 
 fn stmt_has_barrier_list(stmts []RsStmt) bool {
@@ -750,7 +791,8 @@ fn count_barriers(stmts []RsStmt) int {
 
 // exits_before_barriers rejects an exit that can skip any barrier which is
 // still outstanding in the function, while allowing exits after all barriers.
-fn exits_before_barriers(stmts []RsStmt, mut remaining []int) bool {
+// It returns the line of the first offending exit, or 0.
+fn exits_before_barriers(stmts []RsStmt, mut remaining []int) int {
 	for s in stmts {
 		if stmt_direct_barrier(s) {
 			if remaining[0] > 0 {
@@ -760,15 +802,22 @@ fn exits_before_barriers(stmts []RsStmt, mut remaining []int) bool {
 		}
 		if s.kind == .return_ || s.kind == .break_ || s.kind == .continue_ {
 			if remaining[0] > 0 {
-				return true
+				return s.line
 			}
 			continue
 		}
-		if exits_before_barriers(s.then_body, mut remaining) || exits_before_barriers(s.else_body, mut remaining) || exits_before_barriers(s.body, mut remaining) {
-			return true
+		mut ln := exits_before_barriers(s.then_body, mut remaining)
+		if ln == 0 {
+			ln = exits_before_barriers(s.else_body, mut remaining)
+		}
+		if ln == 0 {
+			ln = exits_before_barriers(s.body, mut remaining)
+		}
+		if ln != 0 {
+			return ln
 		}
 	}
-	return false
+	return 0
 }
 
 // check_fn_semantics enforces barrier placement and conservative uniformity.
@@ -787,17 +836,20 @@ fn check_fn_semantics(f &RsFn) ! {
 		return
 	}
 	if f.stage != 'compute' {
-		return error(sem_err(0, 0, 'RS_SYNC_STAGE', 'barriers are valid only in compute entry points'))
+		return error(sem_err(first_barrier_line(f.body), 1, 'RS_SYNC_STAGE', 'barriers are valid only in compute entry points'))
 	}
-	if stmt_barrier_in_value_position(f.body) {
-		return error(sem_err(0, 0, 'RS_SYNC_STMT', 'a barrier must be a standalone statement, not a value'))
+	value_line := stmt_barrier_in_value_position(f.body)
+	if value_line != 0 {
+		return error(sem_err(value_line, 1, 'RS_SYNC_STMT', 'a barrier must be a standalone statement, not a value'))
 	}
 	mut bindings := map[string]bool{}
-	if stmt_uniformity(f.body, f.varying_params, mut bindings) {
-		return error(sem_err(0, 0, 'RS_UNIF_DIVERGENT', 'barrier in divergent control flow'))
+	uniform_line := stmt_uniformity(f.body, f.varying_params, mut bindings)
+	if uniform_line != 0 {
+		return error(sem_err(uniform_line, 1, 'RS_UNIF_DIVERGENT', 'barrier in divergent control flow'))
 	}
 	mut remaining := [count_barriers(f.body)]
-	if exits_before_barriers(f.body, mut remaining) {
-		return error(sem_err(0, 0, 'RS_UNIF_EARLY_EXIT', 'exit before a required barrier'))
+	exit_line := exits_before_barriers(f.body, mut remaining)
+	if exit_line != 0 {
+		return error(sem_err(exit_line, 1, 'RS_UNIF_EARLY_EXIT', 'exit before a required barrier'))
 	}
 }

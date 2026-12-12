@@ -66,6 +66,9 @@ fn test_barrier_stage_and_uniformity_validation() {
 	assert msg2.contains('RS_UNIF_DIVERGENT'), msg2
 	msg3 := sem_err('${compute_base} return;\n workgroup_barrier()\n}\n', .wgsl)
 	assert msg3.contains('RS_UNIF_EARLY_EXIT'), msg3
+	// Diagnostics point at the offending statement, not line 0.
+	assert !msg3.contains('line 0'), msg3
+	assert !msg2.contains('line 0'), msg2
 }
 
 fn test_workgroup_is_not_zero_initialized() {

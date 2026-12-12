@@ -25,6 +25,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
   let i: f32 = tile[gid.x]
   tile[gid.x] = i + 1.0
   let w: f32 = subgroup_add(i)
+  mut total: f32 = 0.0
+  for k in 0 .. 4 {
+    total = total + tile[k]
+  }
+  for total > 100.0 {
+    total = total - 1.0
+  }
   atomic_add(counter, 1, acq_rel)
   atomic_store(counter, gid.x, release)
   atomic_fence(seq_cst)
@@ -66,6 +73,7 @@ fn main() {
 	if !slang.contains('counter.add(1, MemoryOrder::AcquireRelease)')
 		|| !slang.contains('counter.store(gid.x, MemoryOrder::Release)')
 		|| !slang.contains('WaveActiveSum(i)')
+		|| !slang.contains('for (int k = 0; k < 4; k = k + 1)')
 		|| !slang.contains('AllMemoryBarrier()')
 		|| !slang.contains('DeviceMemoryBarrier()')
 		|| !slang.contains('out_tex.Store(int2(0, 0), float4(1.0, 0.0, 0.0, 1.0))')
