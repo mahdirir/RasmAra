@@ -43,6 +43,10 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- `rasmara.maths`: added `Quat` (axis-angle constructor, Hamilton product,
+  conjugate, rotate, to_mat4, slerp) and `Transform` (TRS matrix and point
+  transform), completing the module map already documented in README. Covered
+  by maths tests.
 - `texture()` is now rejected outside fragment shaders: it lowers to
   `textureSample`/`.Sample`, which need implicit derivatives (naga rejects the
   vertex-stage output as "operations forbidden at this stage").

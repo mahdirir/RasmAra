@@ -84,6 +84,64 @@ fn test_perspective_uses_aspect() {
 	assert math.abs(c.x / c.w - 1.0) < 0.0001, 'x=${c.x} w=${c.w}'
 }
 
+fn test_quat_identity_is_zero_value() {
+	q := maths.Quat{}
+	assert q.w == 1.0
+	m := q.to_mat4()
+	want := [f32(1), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+	for i in 0 .. 16 {
+		assert math.abs(m.m[i] - want[i]) < 0.00001, 'identity quat m[${i}]=${m.m[i]}'
+	}
+}
+
+fn test_quat_rotation_matches_matrix() {
+	// 90 degrees about +Z sends +X to +Y (right-hand rule).
+	q := maths.quat_from_axis_angle(maths.Vec3{0, 0, 1}, f32(math.pi) / 2.0)
+	v := q.rotate(maths.Vec3{1, 0, 0})
+	assert math.abs(v.x) < 0.00001 && math.abs(v.y - 1.0) < 0.00001 && math.abs(v.z) < 0.00001, '${v}'
+	mv := apply_point(q.to_mat4(), 1, 0, 0)
+	assert math.abs(mv.y - 1.0) < 0.00001, '${mv}'
+}
+
+fn test_quat_composition_matches_matrix_mul() {
+	qz := maths.quat_from_axis_angle(maths.Vec3{0, 0, 1}, f32(math.pi) / 2.0)
+	qx := maths.quat_from_axis_angle(maths.Vec3{1, 0, 0}, f32(math.pi) / 2.0)
+	q := qz.mul(qx)
+	mm := qz.to_mat4().mul(qx.to_mat4())
+	v := q.rotate(maths.Vec3{0, 1, 0})
+	rv := apply_point(mm, 0, 1, 0)
+	assert math.abs(v.x - rv.x) < 0.00001 && math.abs(v.y - rv.y) < 0.00001 && math.abs(v.z - rv.z) < 0.00001, '${v} vs ${rv}'
+}
+
+fn test_quat_conjugate_is_inverse() {
+	q := maths.quat_from_axis_angle(maths.Vec3{1, 2, 3}, 0.7)
+	id := q.mul(q.conjugate())
+	assert math.abs(id.x) < 0.00001 && math.abs(id.y) < 0.00001 && math.abs(id.z) < 0.00001
+	assert math.abs(id.w - 1.0) < 0.00001, '${id}'
+}
+
+fn test_slerp_interpolates_half_angle() {
+	a := maths.Quat{}
+	b := maths.quat_from_axis_angle(maths.Vec3{0, 0, 1}, f32(math.pi) / 2.0)
+	m := maths.slerp(a, b, 0.5)
+	v := m.rotate(maths.Vec3{1, 0, 0})
+	// Halfway between 0 and 90 degrees is 45 degrees: (cos45, sin45, 0).
+	assert math.abs(v.x - 0.70710677) < 0.0001 && math.abs(v.y - 0.70710677) < 0.0001, '${v}'
+}
+
+fn test_transform_applies_scale_rotation_translation() {
+	t := maths.Transform{
+		translation: maths.Vec3{1, 2, 3}
+		rotation:    maths.quat_from_axis_angle(maths.Vec3{0, 0, 1}, f32(math.pi) / 2.0)
+		scale:       maths.Vec3{2, 2, 2}
+	}
+	// (1,0,0) -> scale (2,0,0) -> rotate 90deg about z (0,2,0) -> translate (1,4,3)
+	p := t.transform_point(maths.Vec3{1, 0, 0})
+	assert math.abs(p.x - 1.0) < 0.0001 && math.abs(p.y - 4.0) < 0.0001 && math.abs(p.z - 3.0) < 0.0001, '${p}'
+	mp := apply_point(t.matrix(), 1, 0, 0)
+	assert math.abs(mp.x - p.x) < 0.0001 && math.abs(mp.y - p.y) < 0.0001 && math.abs(mp.z - p.z) < 0.0001, '${mp}'
+}
+
 fn test_vec3_default() {
 	v := maths.Vec3{}
 	assert v.x == 0 && v.y == 0 && v.z == 0

@@ -10,8 +10,14 @@ contract and ROADMAP.md for status.
   `new_metal_backend()`, `new_dx12_backend()`
 
 ## rasmara.maths
-- `Vec2`, `Vec3`, `Vec4`, `Mat4`
-- `identity() Mat4`
+- `Vec2`, `Vec3`, `Vec4`, `Mat4`, `Quat`, `Transform`
+- `identity() Mat4`, `perspective(fov, aspect, near, far)`,
+  `ortho(left, right, bottom, top, near, far)`, `look_at(eye, center, up)`
+- `(m Mat4) mul(b)`, `transpose()`, `inverse()`, `to_slice()`
+- `quat_from_axis_angle(axis, angle) Quat`,
+  `(q Quat) mul(b)`, `conjugate()`, `rotate(v)`, `to_mat4()`, `normalized()`,
+  `slerp(a, b, t)`
+- `(t Transform) matrix() Mat4`, `transform_point(p) Vec3`
 
 ## rasmara.core
 - `Color`, `Rect`
