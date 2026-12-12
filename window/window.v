@@ -8,12 +8,11 @@ import sokol.sapp
 
 pub struct WindowConfig {
 pub:
-	title     string = 'RasmAra'
-	width     int    = 1280
-	height    int    = 720
-	resizable bool   = true
-	vsync     bool   = true
-	high_dpi  bool   = true
+	title    string = 'RasmAra'
+	width    int    = 1280
+	height   int    = 720
+	vsync    bool   = true
+	high_dpi bool   = true
 }
 
 pub struct Window {

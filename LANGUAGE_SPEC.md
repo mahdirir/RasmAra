@@ -339,7 +339,10 @@ Every feature is exactly one of: (1) Portable Core, (2) named optional capabilit
 | strong memory orders (`atomic_order_strong`) | Capability | rejected (`RS_ATOM_ORDER`) | `MemoryOrder::*` |
 | `atomic_fence` | Capability | rejected (no WGSL fence) | `AllMemoryBarrier()` |
 | subgroup scope | Capability | `subgroup*` builtins + `enable subgroups;` | `Wave*` intrinsics; no `subgroup_barrier` |
-| `f16`/`f64` matrices, texture storage, bool in ABI | Capability / prohibited | not emitted | not emitted |
+| `f16` matrices | Capability | `matNxN<f16>` + `enable f16;` | `halfNxN` |
+| `f64` matrices | Capability | not emitted | not emitted |
+| storage textures + `texture_store` | Capability | `textureStore` | `RWTexture2D.Store` |
+| `bool` in ABI | Prohibited | rejected | rejected |
 
 A target advertising Portable Core MUST implement every Core guarantee. A valid Rasm
 program requiring an unavailable capability MUST be rejected with a source-level

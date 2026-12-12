@@ -136,6 +136,8 @@
 - CI builds `examples/game.v`.
 
 ### Changed (this session)
+- `window.WindowConfig.resizable` was removed: sokol_app's Desc has no such
+  option, so the field silently did nothing.
 - CI harfara install is now optional (tolerates clone failure) and the
   example build step was added.
 - Docs reconciled with measured behaviour and checked with `v check-md .`
