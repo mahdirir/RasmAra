@@ -43,6 +43,12 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Slang storage arrays are real structured buffers: fixed and runtime arrays
+  of storage memory lower to `StructuredBuffer<T>` (read) or
+  `RWStructuredBuffer<T>` (read_write/atomic) with the matching SRV/UAV
+  register class, instead of a plain global array in an SRV register.
+- Resource binding uniqueness is checked per `(group, binding)` pair, so
+  `@group(1) @binding(0)` no longer conflicts with `@group(0) @binding(0)`.
 - `texture_store` now emits a real call on both targets: WGSL `textureStore`
   and Slang `RWTexture2D.Store` (with a UAV `u` register, not an SRV `t`
   register). Its arguments are type-checked: storage texture, integer `vec2`

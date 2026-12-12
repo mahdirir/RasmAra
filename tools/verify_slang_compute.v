@@ -16,6 +16,9 @@ const compute_src = '
 var<workgroup> tile: array<f32, 16>
 var<workgroup> counter: atomic<u32>
 @group(0) @binding(0) let out_tex: texture_storage_2d<rgba8unorm, write>
+@group(1) @binding(0) var<storage, read_write> fixed: array<f32, 4>
+@group(1) @binding(1) var<storage, read> src: array<f32, 4>
+@group(1) @binding(2) var<uniform> scale: f32
 @compute
 @workgroup_size(16, 1, 1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
@@ -26,6 +29,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
   atomic_store(counter, gid.x, release)
   atomic_fence(seq_cst)
   texture_store(out_tex, vec2<i32>(0, 0), vec4<f32>(1.0, 0.0, 0.0, 1.0))
+  fixed[gid.x] = src[gid.x] * scale
   texture_barrier()
   workgroup_barrier()
 }
@@ -65,6 +69,8 @@ fn main() {
 		|| !slang.contains('AllMemoryBarrier()')
 		|| !slang.contains('DeviceMemoryBarrier()')
 		|| !slang.contains('out_tex.Store(int2(0, 0), float4(1.0, 0.0, 0.0, 1.0))')
+		|| !slang.contains('RWStructuredBuffer<float> fixed : register(u0, space1)')
+		|| !slang.contains('StructuredBuffer<float> src : register(t1, space1)')
 		|| !slang.contains('GroupMemoryBarrierWithGroupSync()') {
 		eprintln('FAIL: portable atomics/orders/barriers were not lowered through the Slang typed API')
 		exit(1)

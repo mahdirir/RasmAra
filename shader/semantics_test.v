@@ -160,6 +160,24 @@ fn test_texture_store_reports_capability() {
 	assert slang.contains('RWTexture2D<float4> tex : register(u0'), slang
 }
 
+fn test_binding_uniqueness_is_per_group() {
+	src := '@group(0) @binding(0) let tex: texture2d<f32>\n@group(1) @binding(0) let tex2: texture2d<f32>\n@group(0) @binding(1) let samp: sampler\nstruct A { uv: vec2<f32> }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n return texture(tex, samp, in.uv)\n}\n'
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('@group(1) @binding(0) var tex2'), wgsl
+	dup := '@group(0) @binding(0) let a: texture2d<f32>\n@group(0) @binding(0) let b: texture2d<f32>\n@group(0) @binding(1) let s: sampler\nstruct A { uv: vec2<f32> }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n return texture(a, s, in.uv)\n}\n'
+	msg := sem_err(dup, .wgsl)
+	assert msg.contains('duplicate resource binding'), msg
+}
+
+fn test_storage_arrays_use_structured_buffers_on_slang() {
+	src := '@group(0) @binding(0) var<storage, read_write> dst: array<f32, 4>\n@group(0) @binding(1) var<storage, read> src: array<f32, 4>\n@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n dst[gid.x] = src[gid.x]\n}\n'
+	slang := sem_ok(src, .slang)
+	assert slang.contains('RWStructuredBuffer<float> dst : register(u0, space0)'), slang
+	assert slang.contains('StructuredBuffer<float> src : register(t1, space0)'), slang
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('var<storage, read_write> dst: array<f32, 4>;'), wgsl
+}
+
 fn test_texture_store_type_checks() {
 	msg := sem_err('@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n texture_store(0, vec2<i32>(0, 0), vec4<f32>(1.0, 0.0, 0.0, 1.0))\n}\n', .wgsl)
 	assert msg.contains('RS_TEXTURE_TYPE'), msg

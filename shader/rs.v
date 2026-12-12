@@ -792,13 +792,25 @@ fn (mut p RsParser) parse_global(is_pub bool) !RsGlobal {
 		if n == '@builtin' || n == '@location' || n in ['@fast_math', '@requires', '@align', '@size'] {
 			return error('rasm: line ${p.peek().line}, col ${p.peek().col}: ${n} is not valid on globals')
 		}
-		if n == '@binding' {
-			if a in p.bindings {
-				return error('rasm: line ${p.peek().line}, col ${p.peek().col}: duplicate resource binding')
-			}
-			p.bindings << a
-		}
 		g.attrs << a
+	}
+	// Bindings are unique per (group, binding) pair, not per binding number:
+	// group 0 binding 0 and group 1 binding 0 are different resources.
+	mut group_attr := ''
+	mut binding_attr := ''
+	for a in g.attrs {
+		if a.starts_with('@group(') {
+			group_attr = a
+		} else if a.starts_with('@binding(') {
+			binding_attr = a
+		}
+	}
+	if binding_attr != '' {
+		pair := '${group_attr}/${binding_attr}'
+		if pair in p.bindings {
+			return error('rasm: line ${p.peek().line}, col ${p.peek().col}: duplicate resource binding')
+		}
+		p.bindings << pair
 	}
 	if p.peek().text == 'var' {
 		p.advance()
@@ -2397,6 +2409,19 @@ fn type_str(t RsType) string {
 
 // slang_decl emits `T name[N]` for arrays (HLSL spellings put the name before
 // the extent) and `T name` for every other type.
+// storage_buffer_type names the Slang resource type for a storage array.
+// Read-only buffers stay SRVs; writes and atomics need a UAV.
+fn storage_buffer_type(g RsGlobal) string {
+	if g.typ.elem == 'atomic' {
+		return 'RWStructuredBuffer<Atomic<uint>>'
+	}
+	elem := slang_type(RsType{ name: g.typ.elem })
+	if g.access == 'read_write' {
+		return 'RWStructuredBuffer<${elem}>'
+	}
+	return 'StructuredBuffer<${elem}>'
+}
+
 fn slang_decl(t RsType, name string) string {
 	if t.name == 'array' && t.elem != '' {
 		elem := RsType{ name: t.elem }
@@ -2777,15 +2802,19 @@ fn emit_slang(prog &RsProgram) !string {
 		if g.space == 'workgroup' {
 			out += 'groupshared '
 		}
-		out += slang_decl(g.typ, g.name)
+		if g.space == 'storage' && g.typ.name == 'array' && g.typ.elem != '' {
+			out += '${storage_buffer_type(g)} ${g.name}'
+		} else {
+			out += slang_decl(g.typ, g.name)
+		}
 		if reg != '' && g.space != 'workgroup' {
 			mut kind := 't'
 			if g.typ.name == 'sampler' {
 				kind = 's'
 			} else if g.typ.name == 'texture_storage_2d' {
 				kind = 'u' // storage textures are UAVs, not SRVs
-			} else if g.space == 'storage' && g.typ.name == 'array' && g.typ.count < 0 {
-				kind = 'u'
+			} else if g.space == 'storage' && g.typ.name == 'array' && g.typ.elem != '' {
+				kind = if g.typ.elem == 'atomic' || g.access == 'read_write' { 'u' } else { 't' }
 			}
 			out += ' : register(${kind}${reg}'
 			if space_out != '' {
@@ -2798,19 +2827,13 @@ fn emit_slang(prog &RsProgram) !string {
 	if prog.globals.len > 0 {
 		out += '\n'
 	}
-	// Runtime-sized storage arrays lower to RWStructuredBuffer<T>; their
+	// Runtime-sized storage arrays lower to structured buffers; their
 	// element count is only available through GetDimensions, so emit one
-	// overloaded helper per distinct element type for use in bounds guards.
+	// overloaded helper per distinct buffer type for use in bounds guards.
 	mut seen_buf_types := []string{}
 	for g in prog.globals {
 		if g.space == 'storage' && g.typ.name == 'array' && g.typ.count < 0 {
-			mut buf_type := ''
-			if g.typ.elem == 'atomic' {
-				buf_type = 'RWStructuredBuffer<Atomic<uint>>'
-			} else {
-				elem_t := RsType{ name: g.typ.elem }
-				buf_type = 'RWStructuredBuffer<${slang_type(elem_t)}>'
-			}
+			buf_type := storage_buffer_type(g)
 			if buf_type !in seen_buf_types {
 				seen_buf_types << buf_type
 				out += 'uint _rasm_len(${buf_type} b) { uint _n, _s; b.GetDimensions(_n, _s); return _n; }\n'
