@@ -477,6 +477,24 @@ fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
 			return error(sem_err(line, col, 'RS_MAT_ARGS', '${name} needs ${d} column vectors'))
 		}
 	}
+	if name == 'texture_store' {
+		if e.args.len != 3 {
+			return error(sem_err(line, col, 'RS_TEXTURE_ARGS', 'texture_store needs (storage texture, coords, value)'))
+		}
+		t0 := p.expr_type(e.args[0], line, col) or { RsType{} }
+		if t0.name != 'texture_storage_2d' {
+			return error(sem_err(line, col, 'RS_TEXTURE_TYPE', 'texture_store needs a texture_storage_2d'))
+		}
+		t1 := p.expr_type(e.args[1], line, col) or { RsType{} }
+		if t1.name != 'vec2' || (t1.elem != 'i32' && t1.elem != 'u32') {
+			return error(sem_err(line, col, 'RS_TEXTURE_TYPE', 'texture_store coords must be vec2<i32> or vec2<u32>'))
+		}
+		t2 := p.expr_type(e.args[2], line, col) or { RsType{} }
+		if t2.name != 'vec4' {
+			return error(sem_err(line, col, 'RS_TEXTURE_TYPE', 'texture_store value must be a vec4'))
+		}
+		return
+	}
 	if name == 'transpose' {
 		if e.args.len != 1 {
 			return error(sem_err(line, col, 'RS_MAT_ARGS', 'transpose expects one matrix'))

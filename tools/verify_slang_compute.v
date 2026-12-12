@@ -15,6 +15,7 @@ import rasmara.shader
 const compute_src = '
 var<workgroup> tile: array<f32, 16>
 var<workgroup> counter: atomic<u32>
+@group(0) @binding(0) let out_tex: texture_storage_2d<rgba8unorm, write>
 @compute
 @workgroup_size(16, 1, 1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
@@ -24,6 +25,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
   atomic_add(counter, 1, acq_rel)
   atomic_store(counter, gid.x, release)
   atomic_fence(seq_cst)
+  texture_store(out_tex, vec2<i32>(0, 0), vec4<f32>(1.0, 0.0, 0.0, 1.0))
   texture_barrier()
   workgroup_barrier()
 }
@@ -62,6 +64,7 @@ fn main() {
 		|| !slang.contains('WaveActiveSum(i)')
 		|| !slang.contains('AllMemoryBarrier()')
 		|| !slang.contains('DeviceMemoryBarrier()')
+		|| !slang.contains('out_tex.Store(int2(0, 0), float4(1.0, 0.0, 0.0, 1.0))')
 		|| !slang.contains('GroupMemoryBarrierWithGroupSync()') {
 		eprintln('FAIL: portable atomics/orders/barriers were not lowered through the Slang typed API')
 		exit(1)

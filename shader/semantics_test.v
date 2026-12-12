@@ -150,9 +150,31 @@ fn test_artifact_reports_capabilities_layout_and_workgroup() {
 }
 
 fn test_texture_store_reports_capability() {
-	src := '@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n texture_store(0, vec2<f32>(0.0, 0.0), vec4<f32>(1.0, 0.0, 0.0, 1.0))\n}\n'
+	src := '@group(0) @binding(0) let tex: texture_storage_2d<rgba8unorm, write>\n@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n texture_store(tex, vec2<i32>(0, 0), vec4<f32>(1.0, 0.0, 0.0, 1.0))\n}\n'
 	_, art := shader.compile_rasm_artifact(src, .wgsl) or { panic(err.msg()) }
 	assert art.required_capabilities.contains('texture_storage'), art.required_capabilities.str()
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('textureStore(tex, vec2<i32>(0, 0), vec4<f32>(1.0, 0.0, 0.0, 1.0));'), wgsl
+	slang := sem_ok(src, .slang)
+	assert slang.contains('tex.Store(int2(0, 0), float4(1.0, 0.0, 0.0, 1.0));'), slang
+	assert slang.contains('RWTexture2D<float4> tex : register(u0'), slang
+}
+
+fn test_texture_store_type_checks() {
+	msg := sem_err('@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n texture_store(0, vec2<i32>(0, 0), vec4<f32>(1.0, 0.0, 0.0, 1.0))\n}\n', .wgsl)
+	assert msg.contains('RS_TEXTURE_TYPE'), msg
+	msg2 := sem_err('@group(0) @binding(0) let tex: texture_storage_2d<rgba8unorm, write>\n@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n texture_store(tex, vec2<f32>(0.0, 0.0), vec4<f32>(1.0, 0.0, 0.0, 1.0))\n}\n', .wgsl)
+	assert msg2.contains('RS_TEXTURE_TYPE'), msg2
+}
+
+fn test_integer_vector_constructor_keeps_element_type() {
+	src := '${compute_base} let a: vec2<i32> = vec2<i32>(0, 0)\n let b: vec2<u32> = vec2<u32>(1, 1)\n tile[0] = f32(a.x) + f32(b.x)\n}\n'
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('vec2<i32>(0, 0)'), wgsl
+	assert wgsl.contains('vec2<u32>(1, 1)'), wgsl
+	slang := sem_ok(src, .slang)
+	assert slang.contains('int2(0, 0)'), slang
+	assert slang.contains('uint2(1, 1)'), slang
 }
 
 fn test_artifact_reports_atomic_order_strong_capability() {

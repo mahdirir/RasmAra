@@ -1644,7 +1644,7 @@ fn validate_expr(expr &RsExpr, line int, col int) ! {
 			if a.kind == .match_ {
 				return error('rasm: line ${line}, col ${col}: match must be the whole expression')
 			}
-			if expr.text.starts_with('vec') && has_int_literal(a) {
+			if expr.text.starts_with('vec') && (expr.elem == '' || expr.elem == 'f32') && has_int_literal(a) {
 				return error('rasm: line ${line}, col ${col}: implicit conversion of integer literal to f32 in `${expr.text}`')
 			}
 			validate_expr(a, line, col) or { return err }
@@ -1955,6 +1955,7 @@ fn wgsl_intrinsic_name(name string) string {
 		'atomic_and' { return 'atomicAnd' }
 		'atomic_or' { return 'atomicOr' }
 		'atomic_xor' { return 'atomicXor' }
+		'texture_store' { return 'textureStore' }
 		'workgroup_barrier' { return 'workgroupBarrier' }
 		'storage_barrier' { return 'storageBarrier' }
 		'texture_barrier' { return 'textureBarrier' }
@@ -2277,11 +2278,22 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 				}
 				return 'textureSample(${args[0]}, ${args[1]}, ${args[2]})'
 			}
+			if slang && e.text == 'texture_store' && args.len == 3 {
+				return '${args[0]}.Store(${args[1]}, ${args[2]})'
+			}
 			mut name := e.text
 			if slang {
 				if e.elem == 'f16' && (name == 'mat2' || name == 'mat3' || name == 'mat4') {
 					d := name[3..4]
 					name = 'half' + d + 'x' + d
+				} else if e.elem != '' && name.starts_with('vec') && name.len == 4 {
+					d := name[3..4]
+					name = match e.elem {
+						'i32' { 'int' + d }
+						'u32' { 'uint' + d }
+						'f16' { 'half' + d }
+						else { 'float' + d }
+					}
 				} else {
 					name = slang_call_name(name)
 				}
@@ -2307,7 +2319,7 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 					return 'subgroupSize'
 				}
 				if name.starts_with('vec') && !name.contains('<') {
-					name += '<f32>'
+					name += if e.elem != '' { '<${e.elem}>' } else { '<f32>' }
 				}
 				if name.starts_with('mat') && name.len == 4 {
 					expanded := wgsl_matrix_ctor(name, e.elem, args)
@@ -2770,6 +2782,8 @@ fn emit_slang(prog &RsProgram) !string {
 			mut kind := 't'
 			if g.typ.name == 'sampler' {
 				kind = 's'
+			} else if g.typ.name == 'texture_storage_2d' {
+				kind = 'u' // storage textures are UAVs, not SRVs
 			} else if g.space == 'storage' && g.typ.name == 'array' && g.typ.count < 0 {
 				kind = 'u'
 			}

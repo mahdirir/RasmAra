@@ -22,12 +22,14 @@ fn fs_main(in: A) -> @location(0) vec4<f32> {
 const compute_src = '
 var<workgroup> tile: array<f32, 16>
 var<workgroup> counter: atomic<u32>
+@group(0) @binding(0) let out_tex: texture_storage_2d<rgba8unorm, write>
 @compute
 @workgroup_size(16, 1, 1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
   let i: f32 = tile[gid.x]
   tile[gid.x] = i + 1.0
   atomic_add(counter, 1, relaxed)
+  texture_store(out_tex, vec2<i32>(0, 0), vec4<f32>(1.0, 0.0, 0.0, 1.0))
   texture_barrier()
   workgroup_barrier()
 }

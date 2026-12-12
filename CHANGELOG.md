@@ -43,6 +43,14 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- `texture_store` now emits a real call on both targets: WGSL `textureStore`
+  and Slang `RWTexture2D.Store` (with a UAV `u` register, not an SRV `t`
+  register). Its arguments are type-checked: storage texture, integer `vec2`
+  coordinates, `vec4` value.
+- Integer vector constructors keep their element type: `vec2<i32>(0, 0)`
+  previously emitted `vec2<f32>`/`float2`; it now emits `vec2<i32>`/`int2`
+  (and `u32`/`f16` likewise). The integer-literal rejection for implicit
+  conversions now applies only to `f32` vector constructors.
 - `texture_barrier()` is now validated (zero arguments, compute only), lowers
   to WGSL `textureBarrier()` and Slang `DeviceMemoryBarrier()` (no
   texture-specific barrier exists in HLSL), and reports the `texture_barrier`
