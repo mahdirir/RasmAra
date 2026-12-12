@@ -45,6 +45,15 @@ float4 fs_main(float2 uv : TEXCOORD0) : SV_Target {
 }
 '
 
+const matrix_src = '
+struct Transform { mvp: mat4<f32> }
+@group(0) @binding(0) var<uniform> xf: Transform
+@vertex
+fn vs_matrix(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	return xf.mvp * vec4<f32>(f32(i), 0.0, 0.0, 1.0)
+}
+'
+
 fn compile_target(c shader.SlangCompiler, slang string, target shader.SlangTarget) ! {
 	bytes := c.compile(slang, target) or { return err }
 	println('PASS target=${target.cli_name()} bytes=${bytes.len}')
@@ -104,5 +113,18 @@ fn main() {
 		exit(1)
 	}
 	println('PASS adapter bytes=${adapter.len}')
+	matrix := shader.compile_rasm(matrix_src, .slang) or {
+		eprintln('FAIL: matrix lowering: ${err.msg()}')
+		exit(1)
+	}
+	if !matrix.contains('mul(') {
+		eprintln('FAIL: matrix product was not lowered to mul(): ${matrix}')
+		exit(1)
+	}
+	_ = c.compile(matrix, .spirv) or {
+		eprintln('FAIL: matrix slangc: ${err.msg()}')
+		exit(1)
+	}
+	println('PASS matrix product (mul) compiled by slangc')
 	println('PASS: Slang compiler, reflection and RasmShader adapter verified')
 }

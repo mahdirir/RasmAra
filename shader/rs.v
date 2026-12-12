@@ -127,7 +127,10 @@ mut:
 	// caps names optional capabilities required by this intrinsic call.
 	caps      []string
 	enum_name string // owning enum for a .variant
-	match_    &RsMatch = unsafe { nil }
+	// mat_mul marks a `*` whose operands are a matrix and a vector/matrix. WGSL
+	// `*` already has linear-algebra meaning; Slang/HLSL must use mul(a, b).
+	mat_mul bool
+	match_  &RsMatch = unsafe { nil }
 }
 
 enum RsStmtKind {
@@ -1728,6 +1731,16 @@ fn (mut p RsParser) parse_multiplicative() !&RsExpr {
 		mut node := &RsExpr{ kind: .binary, op: op }
 		node.left = left
 		node.right = right
+		if op == '*' {
+			// HLSL `*` on matrices is componentwise; Rasm (like WGSL) means
+			// linear algebra. Mark mat*vec, vec*mat and mat*mat for mul().
+			lt := p.expr_type(left, 0, 0) or { RsType{} }
+			rt := p.expr_type(right, 0, 0) or { RsType{} }
+			l_mat := lt.name.starts_with('mat')
+			r_mat := rt.name.starts_with('mat')
+			node.mat_mul = (l_mat && (r_mat || rt.name.starts_with('vec')))
+				|| (r_mat && lt.name.starts_with('vec'))
+		}
 		left = node
 	}
 	return left
@@ -2351,7 +2364,14 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 			return '${name}(${args.join(', ')})'
 		}
 		.binary {
-			return '${emit_expr_lang(e.left, slang)} ${e.op} ${emit_expr_lang(e.right, slang)}'
+			left := emit_expr_lang(e.left, slang)
+			right := emit_expr_lang(e.right, slang)
+			if slang && e.mat_mul {
+				// HLSL/Slang `*` is componentwise for matrices; mul() keeps
+				// Rasm's column-vector linear algebra in the same operand order.
+				return 'mul(${left}, ${right})'
+			}
+			return '${left} ${e.op} ${right}'
 		}
 		.group {
 			return '(${emit_expr_lang(e.inner, slang)})'

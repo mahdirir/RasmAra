@@ -185,6 +185,24 @@ fn test_texture_store_type_checks() {
 	assert msg2.contains('RS_TEXTURE_TYPE'), msg2
 }
 
+fn test_matrix_products_use_mul_on_slang() {
+	src := 'struct P { m: mat4<f32> }\n@group(0) @binding(0) var<uniform> params: P\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n return params.m * vec4<f32>(f32(i), 0.0, 0.0, 1.0)\n}\n'
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('params.m * vec4<f32>'), wgsl
+	slang := sem_ok(src, .slang)
+	assert slang.contains('mul(params.m, float4'), slang
+	scale := 'struct P { m: mat4<f32> }\n@group(0) @binding(0) var<uniform> params: P\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n return params.m * 2.0\n}\n'
+	slang_scale := sem_ok(scale, .slang)
+	assert slang_scale.contains('params.m * 2.0'), slang_scale
+}
+
+fn test_matrix_product_operand_order_is_preserved() {
+	src := 'struct P { m: mat4<f32> }\n@group(0) @binding(0) var<uniform> params: P\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n let v: vec4<f32> = vec4<f32>(f32(i), 0.0, 0.0, 1.0)\n let a: vec4<f32> = v * params.m\n let b: vec4<f32> = params.m * v\n return a + b\n}\n'
+	slang := sem_ok(src, .slang)
+	assert slang.contains('mul(v, params.m)'), slang
+	assert slang.contains('mul(params.m, v)'), slang
+}
+
 fn test_cas_result_struct_is_inferred_only() {
 	src := '${compute_base} let r = atomic_compare_exchange(counter, u32(0), u32(1))\n let old: u32 = r.old_value\n let ok: bool = r.exchanged\n if ok { atomic_add(counter, old) }\n}\n'
 	wgsl := sem_ok(src, .wgsl)

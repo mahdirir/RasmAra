@@ -43,6 +43,10 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Matrix products on the Slang target lower to `mul(a, b)` (HLSL `*` is
+  componentwise); scalar scaling stays `*`. WGSL output is unchanged because
+  its `*` already means linear algebra. Verified by compiling the lowered
+  shader with slangc.
 - Compare-exchange result structs: WGSL now emits them without naming the
   reserved `__atomic_compare_exchange_result` type (`let r = ...`), validated
   by naga. Slang returns only the old value, so CAS result fields are rejected

@@ -80,7 +80,7 @@ fn test_multiplication_and_transpose_emit_same_convention() {
 	// and column-vector forms need the slang_matrix_components capability.
 	slang_src := 'struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let m: mat2<f32> = mat2<f32>(1.0)\n let v: vec2<f32> = vec2<f32>(5.0, 6.0)\n let a: vec2<f32> = m * v\n let t: mat2<f32> = transpose(m)\n return vec4(a.x, a.y, t[0][0], 1.0)\n}\n'
 	slang := compile_matrix(slang_src, .slang)
-	assert slang.contains('m * v') && slang.contains('transpose('), slang
+	assert slang.contains('mul(m, v)') && slang.contains('transpose('), slang
 }
 
 fn test_matrix_abi_sizes_through_artifact() {
