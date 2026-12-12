@@ -43,6 +43,9 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Uniform buffers: arrays whose element stride is not a multiple of 16 are
+  rejected with `RS_ABI_UNIFORM` instead of emitting WGSL that naga rejects,
+  and `array<vec4, N>` now spells its element as `vec4<f32>`.
 - Matrix products on the Slang target lower to `mul(a, b)` (HLSL `*` is
   componentwise); scalar scaling stays `*`. WGSL output is unchanged because
   its `*` already means linear algebra. Verified by compiling the lowered

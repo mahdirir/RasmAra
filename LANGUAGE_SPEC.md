@@ -242,7 +242,9 @@ host-shareable layout algorithm so `wgpu`/`slangc` targets agree:
   `mat3` and `mat4`. Size = N × stride: `mat2` 16 (align 8), `mat3` 48 (align 16),
   `mat4` 64 (align 16).
 - Array element stride = `roundUp(align(element), size(element))`; array align = element
-  align; array size = stride × N. In `uniform`, array align is `roundUp(16, align)`.
+  align; array size = stride × N. In `uniform`, array align is `roundUp(16, align)` and
+  the element stride MUST already be a multiple of 16 (a WGSL uniform constraint); the
+  frontend rejects e.g. `array<f32, N>` there.
 - Struct: each member at `roundUp(currentOffset, align(member))`; struct align = max
   member align (rounded up to 16 in `uniform`); struct size = `roundUp(end, align)`.
 - Nested structs/arrays compose recursively. Runtime arrays are disallowed in `uniform`.

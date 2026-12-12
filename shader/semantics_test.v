@@ -185,6 +185,13 @@ fn test_texture_store_type_checks() {
 	assert msg2.contains('RS_TEXTURE_TYPE'), msg2
 }
 
+fn test_uniform_array_stride_must_be_wgsl_compatible() {
+	msg := sem_err('@group(0) @binding(0) var<uniform> u: array<f32, 4>\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n return vec4<f32>(u[0], 0.0, 0.0, 1.0)\n}\n', .wgsl)
+	assert msg.contains('RS_ABI_UNIFORM'), msg
+	ok := sem_ok('@group(0) @binding(0) var<uniform> u: array<vec4, 4>\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n return u[0]\n}\n', .wgsl)
+	assert ok.contains('var<uniform> u: array<vec4<f32>, 4>;'), ok
+}
+
 fn test_matrix_products_use_mul_on_slang() {
 	src := 'struct P { m: mat4<f32> }\n@group(0) @binding(0) var<uniform> params: P\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n return params.m * vec4<f32>(f32(i), 0.0, 0.0, 1.0)\n}\n'
 	wgsl := sem_ok(src, .wgsl)

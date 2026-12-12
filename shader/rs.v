@@ -782,6 +782,46 @@ fn (mut p RsParser) parse_enum(is_pub bool) !RsEnumDecl {
 	return RsEnumDecl{ name: name, variants: variants, is_pub: is_pub }
 }
 
+// layout_type_of converts an RS type to the language-level layout description,
+// expanding struct fields from the parser's declaration table.
+fn (p &RsParser) layout_type_of(t RsType) LayoutType {
+	if t.name in p.structs {
+		mut fields := []LayoutField{}
+		for f in p.structs[t.name] {
+			fields << LayoutField{
+				name: f.name
+				typ:  p.layout_type_of(f.typ)
+			}
+		}
+		return LayoutType{ name: 'struct', fields: fields }
+	}
+	count := if t.name == 'array' && t.count > 0 { t.count } else { 0 }
+	return LayoutType{ name: t.name, elem: t.elem, count: count }
+}
+
+// uniform_type_ok enforces the WGSL uniform-space rule that every array element
+// stride is a multiple of 16. layout() in storage space gives the natural
+// element stride; the uniform layout model pads the array alignment, but the
+// WGSL validator rejects the unpadded element stride (measured with naga).
+fn (p &RsParser) uniform_type_ok(t RsType) bool {
+	if t.name == 'array' && t.elem != '' {
+		el_t := RsType{ name: t.elem }
+		el := layout(p.layout_type_of(el_t), .storage) or { return true }
+		if round_up(el.size, el.align) % 16 != 0 {
+			return false
+		}
+		return p.uniform_type_ok(el_t)
+	}
+	if t.name in p.structs {
+		for f in p.structs[t.name] {
+			if !p.uniform_type_ok(f.typ) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // parse_global reads a module-scope binding declaration. Textures and
 // samplers require @group and @binding so both targets can emit valid
 // resource bindings.
@@ -858,6 +898,9 @@ fn (mut p RsParser) parse_global(is_pub bool) !RsGlobal {
 		}
 		if g.space == 'uniform' && g.typ.name == 'array' && g.typ.count < 0 {
 			return error('rasm: line ${name_t.line}, col ${name_t.col}: runtime arrays are disallowed in uniform space')
+		}
+		if g.space == 'uniform' && !p.uniform_type_ok(g.typ) {
+			return error('rasm: line ${name_t.line}, col ${name_t.col}: error[RS_ABI_UNIFORM]: uniform array elements need a 16-byte stride (e.g. vec4<f32> or mat4<f32>)')
 		}
 		mut group := false
 		mut binding := false
@@ -2406,10 +2449,15 @@ fn type_str(t RsType) string {
 		return 'i32'
 	}
 	if t.name == 'array' && t.elem != '' {
-		if t.count < 0 {
-			return 'array<${t.elem}>'
+		et := RsType{
+			name: t.elem
+			elem: if t.elem.starts_with('vec') { 'f32' } else { '' }
 		}
-		return 'array<${t.elem}, ${t.count}>'
+		es := type_str(et)
+		if t.count < 0 {
+			return 'array<${es}>'
+		}
+		return 'array<${es}, ${t.count}>'
 	}
 	if t.name == 'texture2d' {
 		return 'texture_2d<${t.elem}>'
