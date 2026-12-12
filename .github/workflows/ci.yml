@@ -57,5 +57,7 @@ jobs:
         run: v run tools/verify_slang_compute.v
       - name: RasmShader Slang compile + reflection (skips without slangc)
         run: v run tools/verify_slang_compile.v
+      - name: Rasm compute execution on GPU (skips without Vulkan SDK)
+        run: v run tools/verify_compute_exec.v
       - name: Build example game.v
         run: v -o "$RUNNER_TEMP/game" examples/game.v

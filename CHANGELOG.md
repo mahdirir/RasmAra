@@ -43,6 +43,10 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Compute execution: `examples/compute_exec.v` and
+  `tools/verify_compute_exec.v` run a Rasm compute shader on the GPU
+  (Rasm -> Slang -> SPIR-V -> Vulkan dispatch via vsl.vulkan -> readback) and
+  assert its numerical result.
 - `rasmara.maths`: added `Quat` (axis-angle constructor, Hamilton product,
   conjugate, rotate, to_mat4, slerp) and `Transform` (TRS matrix and point
   transform), completing the module map already documented in README. Covered

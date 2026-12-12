@@ -17,7 +17,8 @@ Phases are sequential; each must ship a usable increment before the next starts.
 ## Current status (2026-12-12)
 - Shader toolchain: the release/compatibility model is documented in
   `docs/SHADER_COMPATIBILITY.md`. The tree is formatted and warning-free; all
-  52 test files and the CPU-side verifier tools pass.
+  54 test files pass, and the CPU-side verifier tools plus the Vulkan
+  render/compute verifiers (real GPU) pass.
 - Shipped through version 0.0.35 (see CHANGELOG.md): P5 audio (miniaudio-backed),
   immediate-mode UI with click arbitration and stable scoped IDs, and a profiler
   with markers, counters, frame timing and bounded capture; P7 `MetalBackend` and
@@ -124,9 +125,9 @@ Statuses describe what is in the tree today; no completion dates are promised.
   equivalent and stays WGSL-only.
 - Stronger memory orders are implemented for the Slang target behind the
   `atomic_order_strong` capability (`MemoryOrder::*`); WGSL rejects them instead
-  of weakening. Not implemented: target execution (software or hardware compute).
-  These remain explicit capabilities or postponed work; no executable compute
-  support is claimed.
+  of weakening. Compute execution is verified on the GPU:
+  `tools/verify_compute_exec.v` runs a Rasm compute shader (Rasm -> Slang ->
+  SPIR-V -> Vulkan dispatch -> readback) and asserts its numerical result.
 
 ### S4 - Independent consumer validation (done)
 - `examples/independent_shader_consumer.v` and
@@ -149,7 +150,7 @@ Statuses describe what is in the tree today; no completion dates are promised.
   matrix scalar/component expansion, capability diagnostics, layout computation
   (`shader/layout.v`), artifact schema 3, and conformance tests with a CPU
   reference using non-symmetric matrices.
-- Remaining backend conformance: WGSL runtime execution (naga validation now
-  runs in `tools/verify_wgsl.v`), software or hardware compute execution, and
-  stronger-order capabilities. Report these as
-  SKIP or capability-rejected until actually executed.
+- Conformance: WGSL source validation runs in `tools/verify_wgsl.v`, Slang
+  output is compiled by slangc, and compute execution runs on the GPU via
+  `tools/verify_compute_exec.v`. Remaining: WGSL runtime execution and
+  stronger-order capabilities; report those as SKIP or capability-rejected.

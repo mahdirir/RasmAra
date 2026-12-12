@@ -170,6 +170,7 @@ Original API entries:
 - `v run tools/verify_vulkan_backend.v` — RasmAra VulkanBackend device
 - `v run tools/verify_shader_targets.v` — all shaders × 6 dialects (WGSL, GLES included)
 - `v run tools/verify_vulkan_scene.v` — native Vulkan scene render + readback + pixel assert
+- `v run tools/verify_compute_exec.v` — Rasm compute shader executed on the GPU (Rasm -> Slang -> SPIR-V -> Vulkan -> readback)
 - `v run tools/verify_slang.v` — emitted Slang compiles with `slangc`
 - `v run tools/verify_slang_compile.v` — Slang compile targets + reflection JSON
 - `v run tools/gen_shader.v` — regenerate all shader headers with module prefixes
