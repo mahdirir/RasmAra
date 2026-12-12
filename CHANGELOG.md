@@ -43,6 +43,12 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Subgroups: `subgroup_invocation_id()`/`subgroup_size()` are accepted (the
+  zero-argument arity was wrongly rejected) and both targets lower the subgroup
+  builtins - WGSL emits `enable subgroups;` plus the `subgroup*` builtins, and
+  Slang emits `Wave*` intrinsics (`WaveActiveSum`, `WaveGetLaneIndex`, ...).
+  `subgroup_barrier()` stays WGSL-only because Slang has no portable subgroup
+  barrier.
 - Diagnostics: `ShaderDiagnostic` now carries the frontend error `code`
   (for example `RS_ATOM_ORDER`) as its own field, and `parse_diagnostic`
   strips the `error[CODE]:` prefix from the human message. `ShaderArtifact`

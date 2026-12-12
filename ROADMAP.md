@@ -118,7 +118,9 @@ Statuses describe what is in the tree today; no completion dates are promised.
   (`RWStructuredBuffer<T>` with `_rasm_len` helper for bounds guards); and
   subgroup builtins (`subgroup_*`, `subgroup_barrier`,
   `subgroup_invocation_id`, `subgroup_size`) behind the `subgroup_scope`
-  capability.
+  capability. They lower to WGSL `subgroup*` builtins (with `enable
+  subgroups;`) and Slang `Wave*` intrinsics; `subgroup_barrier` has no Slang
+  equivalent and stays WGSL-only.
 - Stronger memory orders are implemented for the Slang target behind the
   `atomic_order_strong` capability (`MemoryOrder::*`); WGSL rejects them instead
   of weakening. Not implemented: target execution (software or hardware compute).

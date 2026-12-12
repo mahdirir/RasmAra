@@ -209,3 +209,30 @@ fn test_explicit_relaxed_order_needs_no_capability() {
 	_, art2 := shader.compile_rasm_artifact(src2, .slang) or { panic(err.msg()) }
 	assert 'atomic_order_strong' in art2.required_capabilities, art2.required_capabilities.str()
 }
+
+fn test_subgroup_ops_lower_per_target() {
+	src := '${compute_base} let s: u32 = subgroup_add(gid.x)\n let lane: u32 = subgroup_invocation_id()\n let n: u32 = subgroup_size()\n}\n'
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.starts_with('enable subgroups;'), wgsl
+	assert wgsl.contains('subgroupAdd(gid.x)'), wgsl
+	assert wgsl.contains('subgroupInvocationId'), wgsl
+	assert wgsl.contains('subgroupSize'), wgsl
+	slang := sem_ok(src, .slang)
+	assert slang.contains('WaveActiveSum(gid.x)'), slang
+	assert slang.contains('WaveGetLaneIndex()'), slang
+	assert slang.contains('WaveGetLaneCount()'), slang
+}
+
+fn test_subgroup_barrier_target_limits() {
+	wgsl := sem_ok('${compute_base} subgroup_barrier()\n}\n', .wgsl)
+	assert wgsl.contains('subgroupBarrier();'), wgsl
+	msg := sem_err('${compute_base} subgroup_barrier()\n}\n', .slang)
+	assert msg.contains('RS_SUBGROUP_TARGET'), msg
+}
+
+fn test_subgroup_arity() {
+	msg := sem_err('${compute_base} let x: u32 = subgroup_invocation_id(1)\n}\n', .wgsl)
+	assert msg.contains('RS_SUBGROUP_ARGS'), msg
+	msg2 := sem_err('${compute_base} let x: u32 = subgroup_add()\n}\n', .wgsl)
+	assert msg2.contains('RS_SUBGROUP_ARGS'), msg2
+}

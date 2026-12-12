@@ -335,7 +335,7 @@ Every feature is exactly one of: (1) Portable Core, (2) named optional capabilit
 | CAS result struct | Capability | `atomicCompareExchangeWeak` result | `compareExchange` result struct |
 | strong memory orders (`atomic_order_strong`) | Capability | rejected (`RS_ATOM_ORDER`) | `MemoryOrder::*` |
 | `atomic_fence` | Capability | rejected (no WGSL fence) | `AllMemoryBarrier()` |
-| subgroup scope | Capability | not emitted | not emitted |
+| subgroup scope | Capability | `subgroup*` builtins + `enable subgroups;` | `Wave*` intrinsics; no `subgroup_barrier` |
 | `f16`/`f64` matrices, texture storage, bool in ABI | Capability / prohibited | not emitted | not emitted |
 
 A target advertising Portable Core MUST implement every Core guarantee. A valid Rasm

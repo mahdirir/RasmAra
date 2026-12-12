@@ -438,11 +438,15 @@ fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
 		if p.current_stage != 'compute' {
 			return error(sem_err(line, col, 'RS_SUBGROUP_STAGE', '${name} is valid only in compute shaders'))
 		}
+		if p.target == .slang {
+			return error(sem_err(line, col, 'RS_SUBGROUP_TARGET', 'subgroup_barrier has no Slang lowering; use the WGSL target'))
+		}
 		return
 	}
 	if name.starts_with('subgroup_') {
-		if e.args.len != 1 {
-			return error(sem_err(line, col, 'RS_SUBGROUP_ARGS', '${name} expects one argument'))
+		nargs := if name == 'subgroup_invocation_id' || name == 'subgroup_size' { 0 } else { 1 }
+		if e.args.len != nargs {
+			return error(sem_err(line, col, 'RS_SUBGROUP_ARGS', '${name} expects ${nargs} argument(s)'))
 		}
 		if p.current_stage != 'compute' {
 			return error(sem_err(line, col, 'RS_SUBGROUP_STAGE', '${name} is valid only in compute shaders'))

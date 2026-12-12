@@ -333,15 +333,10 @@ fn emit_program(prog RsProgram, target ShaderLang) !string {
 		return error('rasm: only WGSL and Slang targets are implemented')
 	}
 	if target == .slang {
-		// Atomic and barrier operations lower through Slang's typed Atomic<T>
-		// API and barrier intrinsics on both WGSL and SPIR-V targets. Explicit
-		// matrix components remain capability-gated until their layout is
-		// validated against reflected target layouts.
-		for cap in program_caps(&prog) {
-			if cap == 'subgroup_scope' {
-				return error('rasm: Slang target requires capability `${cap}` (not implemented); use --target wgsl')
-			}
-		}
+		// Explicit matrix components remain capability-gated until their
+		// layout is validated against reflected target layouts. Subgroup
+		// operations lower to wave intrinsics; subgroup_barrier is rejected
+		// by the frontend because Slang has no portable subgroup barrier.
 		return emit_slang(&prog)
 	}
 	return emit_wgsl(&prog)
@@ -2231,6 +2226,29 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 				// the strongest portable fence and never weaker than the order.
 				return 'AllMemoryBarrier()'
 			}
+			if slang && e.text.starts_with('subgroup_') {
+				wave := match e.text {
+					'subgroup_add' { 'WaveActiveSum' }
+					'subgroup_mul' { 'WaveActiveProduct' }
+					'subgroup_min' { 'WaveActiveMin' }
+					'subgroup_max' { 'WaveActiveMax' }
+					'subgroup_and' { 'WaveActiveBitAnd' }
+					'subgroup_or' { 'WaveActiveBitOr' }
+					'subgroup_xor' { 'WaveActiveBitXor' }
+					'subgroup_all' { 'WaveActiveAllTrue' }
+					'subgroup_any' { 'WaveActiveAnyTrue' }
+					else { '' }
+				}
+				if wave != '' {
+					return '${wave}(${args.join(', ')})'
+				}
+				if e.text == 'subgroup_invocation_id' {
+					return 'WaveGetLaneIndex()'
+				}
+				if e.text == 'subgroup_size' {
+					return 'WaveGetLaneCount()'
+				}
+			}
 			if slang && e.text == 'workgroup_barrier' {
 				return 'GroupMemoryBarrierWithGroupSync()'
 			}
@@ -2275,6 +2293,13 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 				}
 			} else {
 				name = wgsl_intrinsic_name(name)
+				// Subgroup lane id and size are WGSL builtin values, not calls.
+				if name == 'subgroup_invocation_id' {
+					return 'subgroupInvocationId'
+				}
+				if name == 'subgroup_size' {
+					return 'subgroupSize'
+				}
 				if name.starts_with('vec') && !name.contains('<') {
 					name += '<f32>'
 				}
@@ -2604,6 +2629,10 @@ fn emit_stmts(stmts []RsStmt, slang bool, indent string) string {
 
 fn emit_wgsl(prog &RsProgram) !string {
 	mut out := ''
+	// Subgroup builtins are a WGSL extension and need the enable directive.
+	if 'subgroup_scope' in program_caps(prog) {
+		out += 'enable subgroups;\n'
+	}
 	for imp in prog.imports {
 		out += '// import ${imp}\n'
 	}
