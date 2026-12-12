@@ -43,6 +43,10 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Diagnostics: `ShaderDiagnostic` now carries the frontend error `code`
+  (for example `RS_ATOM_ORDER`) as its own field, and `parse_diagnostic`
+  strips the `error[CODE]:` prefix from the human message. `ShaderArtifact`
+  schema bumped 2 -> 3 (field added); consumers should reject unknown versions.
 - Atomic memory orders: explicit `relaxed` is accepted on both targets;
   `acquire`/`release`/`acq_rel`/`seq_cst` require the `atomic_order_strong`
   capability and lower to Slang's `MemoryOrder::*`. The WGSL target rejects

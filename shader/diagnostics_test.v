@@ -20,6 +20,16 @@ fn test_diagnose_rasm_source_error_keeps_position() {
 	assert shader.has_errors(diags)
 }
 
+fn test_diagnose_rasm_moves_error_code_out_of_message() {
+	src := '@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n atomic_fence()\n}\n'
+	diags := shader.diagnose_rasm(src, .wgsl)
+	assert diags.len == 1
+	d := diags[0]
+	assert d.code == 'RS_ATOM_ORDER', d.code
+	assert !d.message.contains('error['), d.message
+	assert d.message.contains('atomic_fence'), d.message
+}
+
 fn test_diagnose_rasm_target_error_has_no_position() {
 	diags := shader.diagnose_rasm(valid_source, .glsl)
 	assert diags.len == 1

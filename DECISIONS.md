@@ -167,7 +167,7 @@ in Rasm; documented boundary. **Compatibility:** none. **Tests:** documentation 
 **Answer:** named capabilities (`atomic_cas_struct`, `atomic_order_strong`,
 `subgroup_scope`, `slang_matrix_components`, `f16_matrix`, `f64_matrix`,
 `texture_storage`, `runtime_array`) are
-recorded in `ShaderArtifact.required_capabilities`; schema version 2. Missing capability
+recorded in `ShaderArtifact.required_capabilities`; schema version 3. Missing capability
 => diagnostic naming it, never silent weakening. **Rationale:** "where supported" wording
 is banned from portable guarantees. **Mapping:** WGSL path reports no capability for Core
 features; Slang atomics/sync use the two named capabilities. **Compatibility:** schema bump

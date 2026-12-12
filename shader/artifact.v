@@ -12,7 +12,7 @@ module shader
 
 // artifact_schema_version is bumped when a field is added, removed or
 // reinterpreted. Consumers should reject artifacts with another version.
-pub const artifact_schema_version = 2
+pub const artifact_schema_version = 3
 
 // rasm_language_version names the language tier actually implemented by the
 // frontend. Planned features (including a compute profile) are not included.
@@ -26,12 +26,15 @@ pub enum DiagnosticSeverity {
 
 // ShaderDiagnostic keeps a source location when the compiler had one. line and
 // col are 1-based; both are 0 for tool or configuration errors without source.
+// code is the frontend error code (for example RS_ATOM_ORDER) when the error
+// carried one, empty otherwise.
 pub struct ShaderDiagnostic {
 pub:
 	severity DiagnosticSeverity
 	message  string
 	line     int
 	col      int
+	code     string
 }
 
 pub enum ShaderStage {
@@ -148,9 +151,10 @@ pub fn kind_from_rs(typ RsType) ResourceKind {
 	return .unknown
 }
 
-// parse_diagnostic converts the frontend's `rasm: line N, col M: ...` error
-// into a structured diagnostic. It returns none for errors that carry no
-// source position (missing external tool, invalid target, and so on).
+// parse_diagnostic converts the frontend's `rasm: line N, col M: [error[CODE]:] ...`
+// error into a structured diagnostic. The error code, when present, is moved to
+// its own field. It returns none for errors that carry no source position
+// (missing external tool, invalid target, and so on).
 pub fn parse_diagnostic(msg string) ?ShaderDiagnostic {
 	parts := msg.split(': ')
 	if parts.len < 3 || parts[0] != 'rasm' {
@@ -170,10 +174,19 @@ pub fn parse_diagnostic(msg string) ?ShaderDiagnostic {
 	if line < 1 || col < 1 {
 		return none
 	}
+	mut message := parts[2..].join(': ')
+	mut code := ''
+	if message.starts_with('error[') {
+		if end := message.index(']: ') {
+			code = message['error['.len..end]
+			message = message[end + ']: '.len..]
+		}
+	}
 	return ShaderDiagnostic{
 		severity: .failure
-		message:  parts[2..].join(': ')
+		message:  message
 		line:     line
 		col:      col
+		code:     code
 	}
 }

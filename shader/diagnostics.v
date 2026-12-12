@@ -15,6 +15,7 @@ module shader
 // diagnose_rasm compiles src to target and returns structured diagnostics.
 // An empty slice means success. A one-element slice describes the first (and,
 // for now, only) error; errors without a source position use line=0, col=0.
+// The error code, when the frontend reported one, is in ShaderDiagnostic.code.
 pub fn diagnose_rasm(src string, target ShaderLang) []ShaderDiagnostic {
 	_ = compile_rasm(src, target) or {
 		return [diagnostic_from_error(err.msg())]

@@ -17,7 +17,7 @@ The project never conflates these:
 |---|---|---|---|
 | Package | `rasmara.version` | `0.0.35`-era | Semver of the whole library; governs releases |
 | Language | `rasm_language_version` | `tier1` | Source-language tier the frontend implements |
-| Artifact schema | `artifact_schema_version` | `2` | Shape of `ShaderArtifact` output metadata |
+| Artifact schema | `artifact_schema_version` | `3` | Shape of `ShaderArtifact` output metadata |
 
 - **Tiers are cumulative.** Source that is valid Tier-1 keeps compiling in
   later tiers; syntax is added, never repurposed. A construct that is parsed

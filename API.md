@@ -48,7 +48,7 @@ graphics runtime, so another V project can `import rasmara.shader` (or copy the
 adapters are listed separately. See SPEC.md §4 for dependency direction.
 
 Reusable compiler API (no graphics runtime, Slang optional):
-- `artifact_schema_version int` (= 2), `rasm_language_version string` (= `tier1`)
+- `artifact_schema_version int` (= 3), `rasm_language_version string` (= `tier1`)
 - `ShaderArtifact { schema_version, language_version, generator, target,
   entry_points, resources, required_capabilities, workgroup_size, layouts,
   diagnostics }`; `new_artifact(target) ShaderArtifact`;
@@ -62,7 +62,7 @@ Reusable compiler API (no graphics runtime, Slang optional):
   capability reporting used by the compiler and artifact.
 - `EntryPointInfo { name, stage }`, `ShaderStage` (`unknown|vertex|fragment|compute`)
 - `ResourceInfo { name, kind, tool_kind, group, binding }`, `ResourceKind`,
-  `ShaderDiagnostic { severity, message, line, col }`, `DiagnosticSeverity`
+  `ShaderDiagnostic { severity, message, line, col, code }`, `DiagnosticSeverity`
 - `parse_diagnostic(msg string) ?ShaderDiagnostic` — converts the frontend's
   `rasm: line N, col M: ...` errors into source-located diagnostics; returns
   `none` for errors with no source position.

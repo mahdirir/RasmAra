@@ -56,7 +56,7 @@ for e in artifact.entry_points {
 }
 ```
 
-`artifact_schema_version` (2) and `rasm_language_version` (`tier1`) describe the
+`artifact_schema_version` (3) and `rasm_language_version` (`tier1`) describe the
 contract and the implemented language tier. The artifact also reports
 `required_capabilities`, compute `workgroup_size` and computed resource layouts;
 a consumer must reject capabilities it does not implement. `parse_diagnostic(err.msg())` turns

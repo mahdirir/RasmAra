@@ -39,10 +39,12 @@ Phases are sequential; each must ship a usable increment before the next starts.
   barriers, uniformity) per S3.
 - P4: `WgpuBackend` creates a real wgpu-native adapter/device with
   `-d wgpu_native`; all shaders compile to WGSL/GLES dialects. Browser runtime
-  is BLOCKED by V 0.5.2: the C backend rejects `-os browser` and `-os wasi`
-  ("unsupported target OS"), while the experimental `-b wasm` SSA backend
-  cannot link the C libraries (sokol) the renderer is built on. Emscripten
-  7.0.1 is installed locally; revisit when V supports an Emscripten C target.
+  is BLOCKED on V 0.5.3: the C backend still rejects `-os browser`
+  ("unsupported target OS"), and the new pure-V browser paths do not help the
+  renderer - `-b js_browser` only accepts literal println/JS.eval statements,
+  and `-b wasm -os browser` cannot link the C libraries (sokol) it is built on.
+  Emscripten 7.0.1 is installed locally; revisit when V supports an
+  Emscripten C target.
 - P4 RS compiler: Tier-1 `.rasm` lexer/parser/type-checker lowering the SPEC §4
   subset to both WGSL and HLSL-like Slang is shipped (`shader.compile_rasm`),
   with braced `if`/`else`, comparisons and explicit casts; Slang output is
@@ -142,7 +144,7 @@ Statuses describe what is in the tree today; no completion dates are promised.
   `LANGUAGE_SPEC.md` and `DECISIONS.md`.
 - Implemented: frontend validation for all four areas, explicit WGSL guards,
   matrix scalar/component expansion, capability diagnostics, layout computation
-  (`shader/layout.v`), artifact schema 2, and conformance tests with a CPU
+  (`shader/layout.v`), artifact schema 3, and conformance tests with a CPU
   reference using non-symmetric matrices.
 - Remaining backend conformance: WGSL runtime execution (naga validation now
   runs in `tools/verify_wgsl.v`), software or hardware compute execution, and

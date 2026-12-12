@@ -2,7 +2,7 @@
 
 - **Language:** RasmShader, abbreviated **Rasm**; source extension `.rasm`.
 - **Status:** normative for RasmAra. Compilers MUST report which named subset they implement.
-- **Language version reported by the current compiler:** `tier1` (artifact schema 2).
+- **Language version reported by the current compiler:** `tier1` (artifact schema 3).
 - **Canonical lowering:** Rasm frontend -> typed Rasm AST -> Slang -> target artifact.
 - **Restricted lowering:** direct WGSL for the tested common subset only.
 - **External proposal kept in sync:** PR #39 companion specification
@@ -341,7 +341,7 @@ Every feature is exactly one of: (1) Portable Core, (2) named optional capabilit
 A target advertising Portable Core MUST implement every Core guarantee. A valid Rasm
 program requiring an unavailable capability MUST be rejected with a source-level
 diagnostic naming the missing capability; the requirement is recorded in
-`ShaderArtifact.required_capabilities` (schema 2). The compiler MUST NOT silently drop,
+`ShaderArtifact.required_capabilities` (schema 3). The compiler MUST NOT silently drop,
 emulate, or weaken an operation. Direct WGSL is a subset path: features absent from its
 tested subset are routed through Slang or rejected for `.wgsl` with an explicit diagnostic.
 
