@@ -122,3 +122,10 @@ All of the following must be true before `v pm publish`:
 Publishing is **NOT done**. No `v pm publish` command was run, no version tag was
 created, and no package was uploaded by this change. The checklist above is a
 list of gates to satisfy, not a statement that they are already met.
+
+Local install check (2026-12-12): the module tree was copied into a clean
+`VMODULES` directory and a consumer outside the repository compiled and ran
+against it, importing `rasmara`, `rasmara.maths` and `rasmara.shader` and
+printing the version plus generated WGSL. `v.mod` now reports `0.0.35`,
+matching `rasmara.version` and the CHANGELOG (it previously said `0.0.1`). No
+version tag was created or verified.
