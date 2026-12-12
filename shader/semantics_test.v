@@ -192,6 +192,14 @@ fn test_uniform_array_stride_must_be_wgsl_compatible() {
 	assert ok.contains('var<uniform> u: array<vec4<f32>, 4>;'), ok
 }
 
+fn test_runtime_array_of_structs_is_guarded() {
+	src := 'struct P { x: f32 }\n@group(0) @binding(0) var<storage, read_write> data: array<P>\n@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n let p: P = data[gid.x]\n data[gid.x] = p\n}\n'
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('P()'), wgsl
+	slang := sem_ok(src, .slang)
+	assert slang.contains('P()'), slang
+}
+
 fn test_f16_preamble_uses_real_newlines() {
 	out := sem_ok('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let h: vec2<f16> = vec2<f16>(0.5, 0.25)\n return vec4<f32>(f32(h.x), f32(h.y), 0.0, 1.0)\n}\n', .wgsl)
 	assert out.starts_with('enable f16;\n\n'), out

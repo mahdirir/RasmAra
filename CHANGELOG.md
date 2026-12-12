@@ -43,6 +43,9 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Runtime-sized arrays of structs can be dynamically indexed: the bounds
+  guard's zero value is the struct's no-argument constructor (`P()`), accepted
+  by both WGSL and Slang (previously `RS_BND_UNBOUNDED`).
 - The WGSL f16 preamble now uses real newlines; `enable f16;` was emitted
   with literal `\n` text, which made every f16 shader invalid. An f16 shader
   is now naga-validated.

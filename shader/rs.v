@@ -2171,6 +2171,11 @@ fn zero_rs_type(t RsType, slang bool) string {
 		}
 		else {}
 	}
+	if t.name != '' {
+		// A user struct's zero value is its no-argument constructor, accepted
+		// by both WGSL and Slang.
+		return '${t.name}()'
+	}
 	return '0'
 }
 

@@ -319,7 +319,8 @@ fn (p &RsParser) check_index_semantics(e &RsExpr, line int, col int) ! {
 	if n == 0 && !runtime {
 		return error(sem_err(line, col, 'RS_BND_UNBOUNDED', 'cannot establish a runtime bound for this access'))
 	}
-	if e.base_type.name == 'array' && e.base_type.elem !in ['f32', 'i32', 'u32', 'bool'] && !e.base_type.elem.starts_with('vec') {
+	if e.base_type.name == 'array' && e.base_type.elem !in ['f32', 'i32', 'u32', 'bool']
+		&& !e.base_type.elem.starts_with('vec') && e.base_type.elem !in p.structs {
 		return error(sem_err(line, col, 'RS_BND_UNBOUNDED', 'dynamic indexing needs a scalar or vector element type'))
 	}
 }
