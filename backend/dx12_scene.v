@@ -82,10 +82,14 @@ fn dx12_scene_collect(scn &scene.Scene, aspect f32) Dx12SceneGeometry {
 	return g
 }
 
+// dx12_render_scene renders a scene to RGBA8 pixels with the native DX12 path
+// (only with -d dx12_native; otherwise it reports the backend as not linked).
 pub fn dx12_render_scene(scn &scene.Scene, width int, height int) ![]u8 {
 	return dx12_render_scene_with_spv(scn, width, height, '')
 }
 
+// dx12_render_scene_with_spv is dx12_render_scene with an explicit directory of
+// precompiled SPIR-V shaders.
 pub fn dx12_render_scene_with_spv(scn &scene.Scene, width int, height int, spv_dir string) ![]u8 {
 	$if dx12_native ? {
 		if width <= 0 || height <= 0 {

@@ -957,7 +957,7 @@ fn (mut p RsParser) parse_global(is_pub bool) !RsGlobal {
 }
 
 fn all_digits(s string) bool {
-	if s.len == 0 {
+	if s == '' {
 		return false
 	}
 	for c in s {
@@ -2837,7 +2837,7 @@ fn emit_wgsl(prog &RsProgram) !string {
 		out = 'enable f16;\n\n' + out
 	}
 	// blocks end with a blank line; the final one is a single newline
-	if out.len > 0 && out[out.len - 1] == u8(10) {
+	if out != '' && out[out.len - 1] == u8(10) {
 		return out[0..out.len - 1]
 	}
 	return out
@@ -2998,7 +2998,7 @@ fn emit_slang(prog &RsProgram) !string {
 		out += emit_stmts(f.body, true, '  ')
 		out += '}\n\n'
 	}
-	if out.len > 0 && out[out.len - 1] == u8(10) {
+	if out != '' && out[out.len - 1] == u8(10) {
 		return out[0..out.len - 1]
 	}
 	return out
@@ -3111,7 +3111,7 @@ pub fn compile_rasm_modules(mods []RasmModule, target ShaderLang) !string {
 		out += mangle_output(emitted, maps[i])
 		out += '\n\n'
 	}
-	for out.len > 0 && out[out.len - 1] == u8(10) {
+	for out != '' && out[out.len - 1] == u8(10) {
 		out = out[0..out.len - 1]
 	}
 	return out

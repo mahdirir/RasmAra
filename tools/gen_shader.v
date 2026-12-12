@@ -19,7 +19,7 @@ const prefixed = {
 
 // pbr.h is the only unprefixed header; it must be regenerated as well when
 // the shared shader annotations change.
-const unprefixed = ['pbr.glsl']
+const unprefixed = ['pbr.glsl']!
 
 fn main() {
 	mut shdc := ''

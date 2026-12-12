@@ -344,7 +344,7 @@ fn atomic_op_args(name string) int {
 // valid_memory_orders are the optional memory orders accepted after the last
 // atomic operand. Portable Core is relaxed; the others require the
 // atomic_order_strong capability (LANGUAGE_SPEC.md section 4.4).
-const valid_memory_orders = ['relaxed', 'acquire', 'release', 'acq_rel', 'seq_cst']
+const valid_memory_orders = ['relaxed', 'acquire', 'release', 'acq_rel', 'seq_cst']!
 
 // atomic_order_name reads an optional trailing memory-order argument. It
 // accepts either a bare identifier (acquire, ...) or a string literal.

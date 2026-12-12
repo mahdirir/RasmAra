@@ -32,7 +32,7 @@ pub:
 
 // keywords recognized by RS.
 pub const keywords = ['fn', 'struct', 'let', 'mut', 'return', 'if', 'else', 'for', 'while', 'match',
-	'break', 'continue']
+	'break', 'continue']!
 
 // transpile normalises the `mut` keyword to WGSL's `var` in plain text. It is
 // retained for API compatibility only; it does not parse or validate RS and

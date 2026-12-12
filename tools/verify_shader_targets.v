@@ -11,7 +11,7 @@ module main
 
 import os
 
-const dialects = ['glsl430', 'glsl410', 'glsl300es', 'wgsl', 'hlsl5', 'metal_macos']
+const dialects = ['glsl430', 'glsl410', 'glsl300es', 'wgsl', 'hlsl5', 'metal_macos']!
 
 fn main() {
 	mut shdc := ''
