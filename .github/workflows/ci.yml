@@ -19,13 +19,14 @@ jobs:
         uses: vlang/setup-v@v1
         with:
           check-latest: true
-      - name: Install harfara (text dependency)
+      - name: Install harfara (optional text dependency)
         run: |
-          git clone https://github.com/harfara/harfara.git $HOME/harfara
-          cd $HOME/harfara && v install --local . || true
-          # make harfara importable
-          mkdir -p $HOME/.vmodules
-          cp -r $HOME/harfara $HOME/.vmodules/harfara
+          git clone --depth 1 https://github.com/harfara/harfara.git "$HOME/harfara" || true
+          if [ -d "$HOME/harfara" ]; then
+            mkdir -p "$HOME/.vmodules"
+            rm -rf "$HOME/.vmodules/harfara"
+            cp -r "$HOME/harfara" "$HOME/.vmodules/harfara"
+          fi
         shell: bash
       - name: Format check
         run: v fmt -l .
@@ -41,3 +42,5 @@ jobs:
         run: v run tools/verify_wgsl.v
       - name: RasmShader Slang compute lowering (skips without slangc)
         run: v run tools/verify_slang_compute.v
+      - name: Build example game.v
+        run: v -o "$RUNNER_TEMP/game" examples/game.v

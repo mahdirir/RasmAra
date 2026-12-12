@@ -153,13 +153,13 @@ pub fn load_obj(path string) !mesh.Mesh {
 	}
 }
 
-// load_mesh loads a mesh from disk. Supports .obj; .gltf/.glb return an error (TODO).
+// load_mesh loads a mesh from disk. Supports .obj, .gltf and .glb.
 pub fn load_mesh(path string) !mesh.Mesh {
 	if path.ends_with('.obj') {
 		return load_obj(path)
 	}
-	if path.ends_with('.glb') {
+	if path.ends_with('.glb') || path.ends_with('.gltf') {
 		return load_gltf(path)
 	}
-	return error('asset: unsupported mesh format (.obj, .glb): ${path}')
+	return error('asset: unsupported mesh format (.obj, .gltf, .glb): ${path}')
 }

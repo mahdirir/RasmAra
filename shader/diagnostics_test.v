@@ -36,6 +36,6 @@ fn test_has_errors_only_counts_failures() {
 	assert shader.has_errors([shader.ShaderDiagnostic{ severity: .failure, message: 'bad' }])
 	assert shader.has_errors([
 		shader.ShaderDiagnostic{ severity: .note, message: 'note' }
-		shader.ShaderDiagnostic{ severity: .failure, message: 'bad' },
+		shader.ShaderDiagnostic{ severity: .failure, message: 'bad' }
 	])
 }

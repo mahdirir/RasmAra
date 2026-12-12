@@ -1,5 +1,4 @@
 import rasmara.maths
-import math
 
 fn test_vec3_default() {
 	v := maths.Vec3{}

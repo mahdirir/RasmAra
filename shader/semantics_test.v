@@ -102,9 +102,9 @@ fn test_slang_lowers_portable_atomics_and_barriers() {
 	assert out.contains('groupshared Atomic<uint> counter'), out
 }
 
-fn test_slang_rejects_unimplemented_capabilities() {
-	msg := sem_err('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let m: mat2<f32> = mat2<f32>(1.0, 3.0, 2.0, 4.0)\n return vec4(m[0][0], 0.0, 0.0, 1.0)\n}\n', .slang)
-	assert msg.contains('slang_matrix_components'), msg
+fn test_slang_lowers_explicit_matrix_components() {
+	out := sem_ok('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let m: mat2<f32> = mat2<f32>(1.0, 3.0, 2.0, 4.0)\n return vec4(m[0][0], 0.0, 0.0, 1.0)\n}\n', .slang)
+	assert out.contains('float2x2(float2(1.0, 3.0), float2(2.0, 4.0))'), out
 }
 
 fn test_runtime_storage_array_uses_array_length_guard() {
@@ -112,8 +112,9 @@ fn test_runtime_storage_array_uses_array_length_guard() {
 	out := sem_ok(src, .wgsl)
 	assert out.contains('var<storage, read_write> data: array<f32>;'), out
 	assert out.contains('u32(gid.x) < arrayLength(&data)'), out
-	msg := sem_err(src, .slang)
-	assert msg.contains('runtime_array'), msg
+	slang_out := sem_ok(src, .slang)
+	assert slang_out.contains('RWStructuredBuffer<float> data'), slang_out
+	assert slang_out.contains('_rasm_len(data)'), slang_out
 }
 
 fn test_uniformity_propagates_through_bindings_and_loops() {
@@ -146,4 +147,16 @@ fn test_artifact_reports_capabilities_layout_and_workgroup() {
 		assert l.name == 'tile' || l.name == 'counter'
 		assert l.align == 16 || l.align == 4
 	}
+}
+
+fn test_texture_store_reports_capability() {
+	src := '@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n texture_store(0, vec2<f32>(0.0, 0.0), vec4<f32>(1.0, 0.0, 0.0, 1.0))\n}\n'
+	_, art := shader.compile_rasm_artifact(src, .wgsl) or { panic(err.msg()) }
+	assert art.required_capabilities.contains('texture_storage'), art.required_capabilities.str()
+}
+
+fn test_artifact_reports_atomic_order_strong_capability() {
+	src := '${compute_base} atomic_fence()\n}\n'
+	_, art := shader.compile_rasm_artifact(src, .slang) or { panic(err.msg()) }
+	assert 'atomic_order_strong' in art.required_capabilities, 'atomic_fence should require atomic_order_strong: ${art.required_capabilities}'
 }

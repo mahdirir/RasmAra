@@ -6,7 +6,7 @@ Contributor contract for RasmAra (V graphics/game library). Short, actionable.
 - Test: `v test .`
 - Format: `v fmt -w .` then `v fmt -l .` (must print nothing)
 - Vet: `v vet .`
-- Type-check: `v -check .`
+- Type-check: `v -shared -check .`
 
 ## Layout
 - `rasmara.v` is the module root (public API re-exports + version).

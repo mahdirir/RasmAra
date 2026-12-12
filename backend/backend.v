@@ -131,7 +131,7 @@ pub struct ShaderSource {
 pub:
 	path   string
 	source string
-	lang   int = 0 // 0=rasm,1=slang,2=wgsl,3=glsl
+	lang   int // 0=rasm,1=slang,2=wgsl,3=glsl
 }
 
 pub struct RenderPipelineDesc {

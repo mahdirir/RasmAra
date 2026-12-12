@@ -106,9 +106,8 @@ decisions. The implemented Tier-1 subset is conservative:
   device-wide barrier exists.
 - `bool` is not host-shareable; workgroup memory is not zero-initialized and has
   no initializer. Runtime-sized storage arrays are guarded with `arrayLength` on
-  WGSL; Slang rejects them with `runtime_array`. Explicit-component matrix
-  constructors are rejected on Slang (`slang_matrix_components`) rather than
-  relying on target defaults.
+  WGSL; Slang rejects them with `runtime_array`. Explicit-component matrix constructors now lower on Slang
+  (`slang_matrix_components`), column-major matching WGSL.
 
 ```sh
 v test shader/semantics_test.v       # bounds, atomics, barriers, uniformity

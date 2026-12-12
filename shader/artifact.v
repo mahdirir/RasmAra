@@ -141,6 +141,7 @@ pub fn stage_from_rs(stage string) ShaderStage {
 pub fn kind_from_rs(typ RsType) ResourceKind {
 	match typ.name {
 		'texture2d' { return .texture }
+		'texture_storage_2d' { return .texture }
 		'sampler' { return .sampler }
 		else {}
 	}

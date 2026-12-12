@@ -89,8 +89,8 @@ either panel.
 - Verification performed for this change was a type-check and a full native
   compile on the Windows host at commit `80bcefc`. The game was not run as
   gameplay by this change. Linux, macOS, browser and mobile builds have not been
-  verified here, and CI does not build examples (it runs `v fmt -l`, `v vet`,
-  `v test`).
+  verified here. CI now compiles `examples/game.v` on Windows, Linux and macOS
+  (see `.github/workflows/ci.yml`), but does not run it.
 
 ## vpm publish checklist
 
@@ -109,10 +109,10 @@ All of the following must be true before `v pm publish`:
    agrees with it.
 5. **Version tag** - `v.mod` has the intended version and the matching git tag
    exists on the release commit. This change did not create or verify a tag.
-6. **Example builds on all three CI OSes** - add a step to the CI matrix that
-   compiles `examples/game.v` on `windows-latest`, `ubuntu-latest` and
-   `macos-latest`, and confirm it passes. CI currently has no such step; only
-   the Windows host compile was checked for this change.
+6. **Example builds on all three CI OSes** - a CI step compiles
+   `examples/game.v` on `windows-latest`, `ubuntu-latest` and `macos-latest`
+   (see `.github/workflows/ci.yml`, "Build example game.v"). Confirm it passes
+   on all three. The Windows host compile was also checked for this change.
 7. **Dependency story** - decide how the optional harfara dependency is handled
    by vpm (it is installed from git today and is not on vpm), so a user who
    installs RasmAra from vpm can build the text module and this example.

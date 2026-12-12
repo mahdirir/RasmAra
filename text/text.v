@@ -7,6 +7,7 @@ module text
 import harfara.shape
 import harfara.layout
 import rasmara.core
+import rasmara.draw2d
 
 pub struct TextDrawOpts {
 pub:
@@ -21,6 +22,23 @@ pub:
 	width  f32
 	height f32
 }
+
+// TextQuad is one rasterised glyph's ink box, expressed as an axis-aligned
+// quad a renderer can upload/draw (textured by the glyph bitmap).
+pub struct TextQuad {
+pub:
+	x     f32
+	y     f32
+	w     f32
+	h     f32
+	color core.Color
+}
+
+// Aliases for callers that prefer other names.
+pub type Quad = TextQuad
+pub type GlyphQuad = TextQuad
+pub type TextGlyphQuad = TextQuad
+pub type RasterQuad = TextQuad
 
 pub struct TextRenderer {
 pub mut:
@@ -62,4 +80,90 @@ pub fn (tr &TextRenderer) shape_paragraph(s string, max_width f32) []ShapedLine 
 	fs.add(font)
 	line := layout.layout_paragraph(ctx, s.runes(), .ltr, fs, f64(tr.font_size))
 	return [ShapedLine{ text: s, width: f32(line.width), height: f32(line.line_height) }]
+}
+
+// draw_quads shapes `s` and returns one quad per glyph ink box, positioned at
+// (x, y). Returns an empty slice when no font is loaded.
+pub fn (tr &TextRenderer) draw_quads(s string, x f32, y f32, color core.Color) []TextQuad {
+	return tr.raster_quads(s, x, y, color)
+}
+
+// raster_quads is the implementation behind draw_quads.
+pub fn (tr &TextRenderer) raster_quads(s string, x f32, y f32, color core.Color) []TextQuad {
+	if tr.font == unsafe { nil } {
+		return []
+	}
+	font := unsafe { &shape.Font(tr.font) }
+	ctx := shape.new_context()
+	fs := shape.new_font_set()
+	fs.add(font)
+	line := layout.layout_paragraph(ctx, s.runes(), .ltr, fs, f64(tr.font_size))
+	mut quads := []TextQuad{}
+	for g in line.glyphs {
+		fnt := g.font or { continue }
+		bm := fnt.rasterize(g.gid, f64(tr.font_size), 0, 0)
+		if bm.is_empty() {
+			continue
+		}
+		qx := x + f32(g.x) - f32(bm.left)
+		qy := y + f32(g.y) - f32(bm.top)
+		quads << TextQuad{
+			x:     qx
+			y:     qy
+			w:     f32(bm.width)
+			h:     f32(bm.height)
+			color: color
+		}
+	}
+	return quads
+}
+
+// Aliases.
+// draw_text_quads is an alias for draw_quads.
+pub fn (tr &TextRenderer) draw_text_quads(s string, x f32, y f32, color core.Color) []TextQuad {
+	return tr.draw_quads(s, x, y, color)
+}
+
+// glyph_quads is an alias for draw_quads.
+pub fn (tr &TextRenderer) glyph_quads(s string, x f32, y f32, color core.Color) []TextQuad {
+	return tr.draw_quads(s, x, y, color)
+}
+
+// quads is an alias for draw_quads.
+pub fn (tr &TextRenderer) quads(s string, x f32, y f32, color core.Color) []TextQuad {
+	return tr.draw_quads(s, x, y, color)
+}
+
+// Free-function forms.
+// draw_quads is the free-function form.
+pub fn draw_quads(tr &TextRenderer, s string, x f32, y f32, color core.Color) []TextQuad {
+	return tr.draw_quads(s, x, y, color)
+}
+
+// raster_quads is the free-function form.
+pub fn raster_quads(tr &TextRenderer, s string, x f32, y f32, color core.Color) []TextQuad {
+	return tr.draw_quads(s, x, y, color)
+}
+
+// text_quads is the free-function form.
+pub fn text_quads(tr &TextRenderer, s string, x f32, y f32, color core.Color) []TextQuad {
+	return tr.draw_quads(s, x, y, color)
+}
+
+// draw_text_quads is the free-function form.
+pub fn draw_text_quads(tr &TextRenderer, s string, x f32, y f32, color core.Color) []TextQuad {
+	return tr.draw_quads(s, x, y, color)
+}
+
+// draw renders the shaped glyphs as solid quads through draw2d (bounding boxes).
+// draw renders shaped glyphs as quads through draw2d.
+pub fn (tr &TextRenderer) draw(d &draw2d.Draw2D, s string, x f32, y f32, color core.Color) {
+	for q in tr.draw_quads(s, x, y, color) {
+		d.rect(q.x, q.y, q.w, q.h, q.color)
+	}
+}
+
+// draw_text is the free-function form.
+pub fn draw_text(d &draw2d.Draw2D, tr &TextRenderer, s string, x f32, y f32, color core.Color) {
+	tr.draw(d, s, x, y, color)
 }

@@ -88,7 +88,7 @@ fn main() {
 	os.mkdir_all(work) or {}
 	compile_one(slangc, work, 'spec', spec, [
 		['vs_main', 'vertex']
-		['fs_main', 'fragment'],
+		['fs_main', 'fragment']
 	]) or {
 		eprintln('FAIL: ${err.msg()}')
 		exit(1)

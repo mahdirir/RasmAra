@@ -68,7 +68,9 @@ mut:
 	name    string
 	elem    string
 	count   int = -1 // array length; -1 means the type has no length parameter
-	is_enum bool // RS enums lower to i32 (WGSL) / int (Slang)
+	is_enum bool   // RS enums lower to i32 (WGSL) / int (Slang)
+	format  string // storage-texture format qualifier
+	access  string // storage-texture access mode (read/write/read_write)
 }
 
 enum RsExprKind {
@@ -114,6 +116,9 @@ mut:
 	inner  &RsExpr = unsafe { nil }
 	base   &RsExpr = unsafe { nil } // index base
 	idx    &RsExpr = unsafe { nil } // index operand
+	// elem records the generic element type of a vecN/matN/atomic constructor,
+	// e.g. `f16` for `mat2<f16>(...)`. Empty means the default `f32`.
+	elem string
 	// idx_len is the statically known length used by the emitted bounds guard.
 	// 0 means no guard was computed; 2/3/4/... are array/vector/matrix lengths.
 	idx_len     int
@@ -274,7 +279,7 @@ pub fn compile_rasm_artifact(src string, target ShaderLang) !(string, ShaderArti
 			group:     group
 			binding:   binding
 		}
-		if g.typ.name == 'texture2d' || g.typ.name == 'sampler' {
+		if g.typ.name == 'texture2d' || g.typ.name == 'texture_storage_2d' || g.typ.name == 'sampler' {
 			continue // opaque handles have no host-side byte layout
 		}
 		space := if g.space == 'workgroup' { AddressSpace.workgroup } else { AddressSpace.storage }
@@ -328,12 +333,9 @@ fn emit_program(prog RsProgram, target ShaderLang) !string {
 		// matrix components remain capability-gated until their layout is
 		// validated against reflected target layouts.
 		for cap in program_caps(&prog) {
-			if cap == 'slang_matrix_components' || cap == 'runtime_array' {
+			if cap == 'subgroup_scope' {
 				return error('rasm: Slang target requires capability `${cap}` (not implemented); use --target wgsl')
 			}
-		}
-		if has_explicit_matrix_components(&prog) {
-			return error('rasm: Slang target requires capability slang_matrix_components (not implemented); use --target wgsl')
 		}
 		return emit_slang(&prog)
 	}
@@ -502,9 +504,16 @@ fn (mut p RsParser) parse_type() !RsType {
 	if t.kind != .ident {
 		return error(p.fail('expected a type name'))
 	}
-	name := p.advance().text
+	mut name := p.advance().text
+	// Accept a few spellings for storage textures and normalise them to the
+	// canonical RS type name.
+	if name in ['storage_texture2d', 'storage_texture_2d', 'texture_storage2d'] {
+		name = 'texture_storage_2d'
+	}
 	mut elem := ''
 	mut count := -1
+	mut format := ''
+	mut access := ''
 	if p.peek().text == '<' {
 		p.advance()
 		elem_t := p.peek()
@@ -512,25 +521,47 @@ fn (mut p RsParser) parse_type() !RsType {
 			return error(p.fail('expected an element type'))
 		}
 		elem = p.advance().text
+		if name == 'texture_storage_2d' {
+			format = elem
+		}
 		if p.peek().text == ',' {
 			p.advance()
-			n_t := p.peek()
-			if n_t.kind != .number || !all_digits(n_t.text) {
-				return error('rasm: line ${n_t.line}, col ${n_t.col}: array length must be a positive integer')
+			if name == 'texture_storage_2d' {
+				a_t := p.peek()
+				if a_t.kind != .ident {
+					return error('rasm: line ${a_t.line}, col ${a_t.col}: storage texture needs an access mode')
+				}
+				access = p.advance().text
+				if access !in ['read', 'write', 'read_write'] {
+					return error('rasm: line ${a_t.line}, col ${a_t.col}: storage texture access must be read, write or read_write')
+				}
+			} else {
+				n_t := p.peek()
+				if n_t.kind != .number || !all_digits(n_t.text) {
+					return error('rasm: line ${n_t.line}, col ${n_t.col}: array length must be a positive integer')
+				}
+				count = n_t.text.int()
+				if count < 1 {
+					return error('rasm: line ${n_t.line}, col ${n_t.col}: array length must be a positive integer')
+				}
+				p.advance()
 			}
-			count = n_t.text.int()
-			if count < 1 {
-				return error('rasm: line ${n_t.line}, col ${n_t.col}: array length must be a positive integer')
-			}
-			p.advance()
 		}
 		p.expect('>') or { return err }
 	}
-	if !p.types[name] && name !in p.structs && name !in p.enums {
+	if !p.types[name] && name !in p.structs && name !in p.enums && !is_cas_result_type(name) {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown type `${name}`')
 	}
-	if elem != '' && !p.types[elem] && elem !in p.structs && elem !in p.enums {
+	if name != 'texture_storage_2d' && elem != '' && !p.types[elem] && elem !in p.structs && elem !in p.enums && !is_cas_result_type(elem) {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown element type `${elem}`')
+	}
+	if is_cas_result_type(name) {
+		if elem == '' {
+			return error('rasm: line ${t.line}, col ${t.col}: ${name} needs an element type')
+		}
+		if elem !in ['i32', 'u32'] {
+			return error('rasm: line ${t.line}, col ${t.col}: ${name} needs i32 or u32 element type')
+		}
 	}
 	if count >= 0 && name != 'array' {
 		return error('rasm: line ${t.line}, col ${t.col}: ${name} does not take a length')
@@ -541,8 +572,19 @@ fn (mut p RsParser) parse_type() !RsType {
 	if name == 'texture2d' && elem == '' {
 		return error('rasm: line ${t.line}, col ${t.col}: texture2d needs a channel type')
 	}
+	if name == 'texture_storage_2d' {
+		if format == '' {
+			return error('rasm: line ${t.line}, col ${t.col}: texture_storage_2d needs a format')
+		}
+		if access == '' {
+			return error('rasm: line ${t.line}, col ${t.col}: texture_storage_2d needs an access mode')
+		}
+	}
 	if name == 'atomic' && elem !in ['i32', 'u32'] {
 		return error('rasm: line ${t.line}, col ${t.col}: atomic needs i32 or u32 element type')
+	}
+	if name == 'texture_storage_2d' {
+		return RsType{ name: name, elem: format, count: count, is_enum: false, format: format, access: access }
 	}
 	return RsType{ name: name, elem: elem, count: count, is_enum: name in p.enums }
 }
@@ -557,21 +599,23 @@ fn (mut p RsParser) parse_program() !RsProgram {
 	p.globals = {}
 	p.current_stage = ''
 	p.types = {
-		'f32':       true
-		'i32':       true
-		'u32':       true
-		'bool':      true
-		'vec2':      true
-		'vec3':      true
-		'vec4':      true
-		'mat2':      true
-		'mat3':      true
-		'mat4':      true
-		'array':     true
-		'texture2d': true
-		'sampler':   true
-		'void':      true
-		'atomic':    true
+		'f32':                true
+		'f16':                true
+		'i32':                true
+		'u32':                true
+		'bool':               true
+		'vec2':               true
+		'vec3':               true
+		'vec4':               true
+		'mat2':               true
+		'mat3':               true
+		'mat4':               true
+		'array':              true
+		'texture2d':          true
+		'texture_storage_2d': true
+		'sampler':            true
+		'void':               true
+		'atomic':             true
 	}
 	for p.peek().kind != .eof {
 		if p.peek().text == 'import' {
@@ -834,7 +878,7 @@ fn (mut p RsParser) parse_global(is_pub bool) !RsGlobal {
 		p.advance()
 		g.expr = p.parse_expr() or { return err }
 	}
-	if g.typ.name == 'texture2d' || g.typ.name == 'sampler' {
+	if g.typ.name == 'texture2d' || g.typ.name == 'texture_storage_2d' || g.typ.name == 'sampler' {
 		mut group := false
 		mut binding := false
 		for a in g.attrs {
@@ -928,6 +972,8 @@ fn (mut p RsParser) parse_annotation() !string {
 		'workgroup_id',
 		'num_workgroups',
 		'local_invocation_index',
+		'subgroup_invocation_id',
+		'subgroup_size',
 	])) {
 		return error('rasm: line ${t.line}, col ${t.col}: unknown @builtin name')
 	}
@@ -1205,18 +1251,30 @@ fn (mut p RsParser) parse_stmt() !RsStmt {
 		if s.name in p.vars {
 			return error('rasm: line ${name_t.line}, col ${name_t.col}: duplicate local `${s.name}`')
 		}
-		p.expect(':') or { return err }
-		s.typ = p.parse_type() or { return err }
-		if !is_var && p.peek().text != '=' {
+		if p.peek().text == ':' {
+			p.advance()
+			s.typ = p.parse_type() or { return err }
+		} else if p.peek().text != '=' {
+			return error('rasm: line ${name_t.line}, col ${name_t.col}: expected `:` or `=`')
+		}
+		if !is_var && s.typ.name == '' && p.peek().text != '=' {
+			return error('rasm: line ${name_t.line}, col ${name_t.col}: let requires an initializer')
+		}
+		if !is_var && s.typ.name != '' && p.peek().text != '=' {
 			return error('rasm: line ${name_t.line}, col ${name_t.col}: let requires an initializer')
 		}
 		if p.peek().text == '=' {
 			p.advance()
 			s.expr = p.parse_expr() or { return err }
+			if s.typ.name == '' {
+				s.typ = p.expr_type(s.expr, name_t.line, name_t.col) or { RsType{} }
+			}
 			if s.expr.kind == .match_ && !isnil(s.expr.match_) {
 				s.expr.match_.typ = s.typ
 			}
-			check_assignment(s.name, s.typ, s.expr, name_t.line, name_t.col) or { return err }
+			if s.typ.name != '' {
+				check_assignment(s.name, s.typ, s.expr, name_t.line, name_t.col) or { return err }
+			}
 			validate_expr(s.expr, name_t.line, name_t.col) or { return err }
 			p.check_expr_paths(s.expr, name_t.line, name_t.col) or { return err }
 		}
@@ -1291,6 +1349,14 @@ fn resolve_path(p &RsParser, parts []string, line int, col int) !RsType {
 			if !found {
 				return error('rasm: line ${line}, col ${col}: unknown field `${segment}`')
 			}
+		} else if is_cas_result_type(typ.name) {
+			if segment == 'old_value' {
+				typ = RsType{ name: typ.elem }
+			} else if segment == 'exchanged' {
+				typ = RsType{ name: 'bool' }
+			} else {
+				return error('rasm: line ${line}, col ${col}: unknown field `${segment}`')
+			}
 		} else if typ.name.starts_with('vec') && segment in [
 			'x',
 			'y',
@@ -1326,7 +1392,13 @@ fn (p &RsParser) check_expr_paths(expr &RsExpr, line int, col int) ! {
 			p.check_expr_paths(expr.inner, line, col) or { return err }
 		}
 		.call {
-			for a in expr.args {
+			mut is_atomic := expr.text.starts_with('atomic_')
+			for i, a in expr.args {
+				// An optional trailing memory-order argument is an identifier
+				// or string literal, not a shader path; do not resolve it.
+				if is_atomic && i == expr.args.len - 1 && expr.args.len > atomic_op_args(expr.text) {
+					continue
+				}
 				p.check_expr_paths(a, line, col) or { return err }
 			}
 			p.check_texture_call(expr, line, col) or { return err }
@@ -1408,10 +1480,18 @@ fn (p &RsParser) expr_type(e &RsExpr, line int, col int) !RsType {
 				return RsType{ name: x.text }
 			}
 			if x.text.starts_with('vec') || x.text.starts_with('mat') {
-				return RsType{ name: x.text, elem: 'f32' }
+				mut elem := 'f32'
+				if x.elem != '' {
+					elem = x.elem
+				}
+				return RsType{ name: x.text, elem: elem }
 			}
 			if x.text == 'texture' {
 				return RsType{ name: 'vec4', elem: 'f32' }
+			}
+			if x.text == 'atomic_compare_exchange' && x.args.len > 0 {
+				at := p.expr_type(x.args[0], line, col) or { return RsType{} }
+				return RsType{ name: 'atomic_cas_result', elem: at.elem }
 			}
 			if x.text.starts_with('atomic_') && x.text != 'atomic_store' && x.args.len > 0 {
 				at := p.expr_type(x.args[0], line, col) or { return RsType{} }
@@ -1435,7 +1515,11 @@ fn (p &RsParser) expr_type(e &RsExpr, line int, col int) !RsType {
 			}
 			if bt.name.len == 4 && bt.name.starts_with('mat') {
 				d := bt.name[3..4]
-				return RsType{ name: 'vec${d}', elem: 'f32' }
+				mut elem := 'f32'
+				if bt.elem != '' {
+					elem = bt.elem
+				}
+				return RsType{ name: 'vec${d}', elem: elem }
 			}
 			if bt.name.len == 4 && bt.name.starts_with('vec') {
 				return RsType{ name: bt.elem }
@@ -1688,6 +1772,7 @@ fn (mut p RsParser) parse_primary() !&RsExpr {
 		// Accept the documented generic constructor spelling, e.g.
 		// `mat4<f32>(1.0)`. The element type is validated by parse_type for
 		// declarations; here it is consumed and the base name drives lowering.
+		mut elem := ''
 		if p.peek().text == '<' && path in [
 			'vec2',
 			'vec3',
@@ -1698,6 +1783,9 @@ fn (mut p RsParser) parse_primary() !&RsExpr {
 			'atomic',
 		] {
 			p.advance()
+			if p.peek().kind == .ident {
+				elem = p.peek().text
+			}
 			for p.peek().text != '>' && p.peek().kind != .eof {
 				p.advance()
 			}
@@ -1717,7 +1805,7 @@ fn (mut p RsParser) parse_primary() !&RsExpr {
 				}
 			}
 			p.expect(')') or { return err }
-			mut call := &RsExpr{ kind: .call, text: path, args: args, caps: intrinsic_caps(path) }
+			mut call := &RsExpr{ kind: .call, text: path, args: args, caps: intrinsic_caps(path), elem: elem }
 			return p.parse_index_suffix(mut call)
 		}
 		mut node := &RsExpr{ kind: .path, text: path }
@@ -1846,6 +1934,7 @@ fn wgsl_intrinsic_name(name string) string {
 		'atomic_load' { return 'atomicLoad' }
 		'atomic_store' { return 'atomicStore' }
 		'atomic_exchange' { return 'atomicExchange' }
+		'atomic_compare_exchange' { return 'atomicCompareExchangeWeak' }
 		'atomic_add' { return 'atomicAdd' }
 		'atomic_sub' { return 'atomicSub' }
 		'atomic_min' { return 'atomicMin' }
@@ -1855,6 +1944,16 @@ fn wgsl_intrinsic_name(name string) string {
 		'atomic_xor' { return 'atomicXor' }
 		'workgroup_barrier' { return 'workgroupBarrier' }
 		'storage_barrier' { return 'storageBarrier' }
+		'subgroup_barrier' { return 'subgroupBarrier' }
+		'subgroup_add' { return 'subgroupAdd' }
+		'subgroup_mul' { return 'subgroupMul' }
+		'subgroup_min' { return 'subgroupMin' }
+		'subgroup_max' { return 'subgroupMax' }
+		'subgroup_and' { return 'subgroupAnd' }
+		'subgroup_or' { return 'subgroupOr' }
+		'subgroup_xor' { return 'subgroupXor' }
+		'subgroup_all' { return 'subgroupAll' }
+		'subgroup_any' { return 'subgroupAny' }
 		'transpose' { return 'transpose' }
 		else {}
 	}
@@ -1863,7 +1962,7 @@ fn wgsl_intrinsic_name(name string) string {
 
 // wgsl_matrix_scalar_ctor expands `matN(s)` to N explicit column vectors.
 // WGSL has no scalar matrix constructor; Rasm defines it as a diagonal matrix.
-fn wgsl_matrix_ctor(name string, args []string) string {
+fn wgsl_matrix_ctor(name string, elem string, args []string) string {
 	if name.len != 4 {
 		return ''
 	}
@@ -1871,15 +1970,23 @@ fn wgsl_matrix_ctor(name string, args []string) string {
 	if n < 2 || n > 4 {
 		return ''
 	}
+	mut e := 'f32'
+	if elem != '' {
+		e = elem
+	}
+	mut zero := '0.0'
+	if e == 'f16' {
+		zero = '0.0h'
+	}
 	mut cols := []string{}
 	if args.len == 1 {
 		// diagonal (scaled identity)
 		for c in 0 .. n {
 			mut comps := []string{}
 			for r in 0 .. n {
-				comps << if c == r { args[0] } else { '0.0' }
+				comps << if c == r { args[0] } else { zero }
 			}
-			cols << 'vec${n}<f32>(${comps.join(', ')})'
+			cols << 'vec${n}<${e}>(${comps.join(', ')})'
 		}
 	} else if args.len == n * n {
 		// explicit scalars in column-major order
@@ -1888,12 +1995,12 @@ fn wgsl_matrix_ctor(name string, args []string) string {
 			for r in 0 .. n {
 				comps << args[c * n + r]
 			}
-			cols << 'vec${n}<f32>(${comps.join(', ')})'
+			cols << 'vec${n}<${e}>(${comps.join(', ')})'
 		}
 	} else {
 		return ''
 	}
-	return 'mat${n}x${n}<f32>(${cols.join(', ')})'
+	return 'mat${n}x${n}<${e}>(${cols.join(', ')})'
 }
 
 // zero_rs_type is the Rasm zero value used by an out-of-range guarded read.
@@ -1939,19 +2046,36 @@ fn zero_rs_type(t RsType, slang bool) string {
 		}
 		'mat2', 'mat3', 'mat4' {
 			n := t.name[3..4].int()
+			mut e := 'f32'
+			if t.elem != '' {
+				e = t.elem
+			}
+			mut zero := '0.0'
+			if e == 'f16' {
+				zero = if slang { 'half(0.0)' } else { '0.0h' }
+			}
 			mut cols := []string{}
 			mut inner := []string{}
 			for _ in 0 .. n {
-				inner << '0.0'
+				inner << zero
 			}
-			col := if slang { 'float${n}' } else { 'vec${n}<f32>' }
+			mut col := ''
+			if slang {
+				col = if e == 'f16' { 'half${n}' } else { 'float${n}' }
+			} else {
+				col = 'vec${n}<${e}>'
+			}
 			for _ in 0 .. n {
 				cols << '${col}(${inner.join(', ')})'
 			}
 			if slang {
-				return 'float${n}x${n}(${cols.join(', ')})'
+				mut matname := 'float${n}x${n}'
+				if e == 'f16' {
+					matname = 'half${n}x${n}'
+				}
+				return '${matname}(${cols.join(', ')})'
 			}
-			return 'mat${n}x${n}<f32>(${cols.join(', ')})'
+			return 'mat${n}x${n}<${e}>(${cols.join(', ')})'
 		}
 		'array' {
 			if t.elem != '' {
@@ -1978,6 +2102,9 @@ fn index_guard_cond(e &RsExpr, idx string, slang bool) string {
 	if e.idx_runtime {
 		c := if slang { 'uint' } else { 'u32' }
 		base := emit_expr_lang(e.base, slang)
+		if slang {
+			return '${c}(${idx}) < _rasm_len(${base})'
+		}
 		return '${c}(${idx}) < arrayLength(&${base})'
 	}
 	return guard_cond(idx, e.idx_len, slang)
@@ -2005,6 +2132,40 @@ fn slang_diagonal_matrix(name string, arg string) string {
 		}
 	}
 	return '${name}(${comps.join(', ')})'
+}
+
+// slang_matrix_ctor expands an explicit scalar matrix constructor into the
+// column-major floatNxN(floatN(...), ...) form Slang expects, matching the
+// WGSL lowering so both targets share one convention.
+fn slang_matrix_ctor(name string, args []string) string {
+	if !name.starts_with('float') || !name.contains('x') {
+		return ''
+	}
+	mut n := 0
+	for i in 5 .. name.len {
+		if name[i] == u8(120) { // 'x'
+			n = name[5..i].int()
+			break
+		}
+	}
+	if n < 2 || n > 4 {
+		return ''
+	}
+	if name != 'float${n}x${n}' {
+		return ''
+	}
+	if args.len != n * n {
+		return ''
+	}
+	mut cols := []string{}
+	for c in 0 .. n {
+		mut comps := []string{}
+		for r in 0 .. n {
+			comps << args[c * n + r]
+		}
+		cols << 'float${n}(${comps.join(', ')})'
+	}
+	return 'float${n}x${n}(${cols.join(', ')})'
 }
 
 fn emit_expr_lang(e &RsExpr, slang bool) string {
@@ -2049,7 +2210,7 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 				return 'DeviceMemoryBarrierWithGroupSync()'
 			}
 			// WGSL atomic builtins take a pointer to the atomic location.
-			if !slang && args.len > 0 && e.text.starts_with('atomic_') && e.text != 'atomic_compare_exchange' {
+			if !slang && args.len > 0 && e.text.starts_with('atomic_') {
 				args[0] = '&${args[0]}'
 			}
 			if e.text == 'texture' && args.len >= 3 {
@@ -2060,9 +2221,20 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 			}
 			mut name := e.text
 			if slang {
-				name = slang_call_name(name)
+				if e.elem == 'f16' && (name == 'mat2' || name == 'mat3' || name == 'mat4') {
+					d := name[3..4]
+					name = 'half' + d + 'x' + d
+				} else {
+					name = slang_call_name(name)
+				}
 				if name.starts_with('float') && args.len == 1 {
 					expanded := slang_diagonal_matrix(name, args[0])
+					if expanded != '' {
+						return expanded
+					}
+				}
+				if name.starts_with('float') && name.contains('x') {
+					expanded := slang_matrix_ctor(name, args)
 					if expanded != '' {
 						return expanded
 					}
@@ -2073,7 +2245,7 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 					name += '<f32>'
 				}
 				if name.starts_with('mat') && name.len == 4 {
-					expanded := wgsl_matrix_ctor(name, args)
+					expanded := wgsl_matrix_ctor(name, e.elem, args)
 					if expanded != '' {
 						return expanded
 					}
@@ -2114,6 +2286,9 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 // type_str returns the WGSL spelling of an RS type. Enums have no WGSL
 // spelling and lower to i32; texture2d needs the texture_2d spelling.
 fn type_str(t RsType) string {
+	if is_cas_result_type(t.name) {
+		return '__atomic_compare_exchange_result<${t.elem}>'
+	}
 	if t.is_enum {
 		return 'i32'
 	}
@@ -2126,9 +2301,16 @@ fn type_str(t RsType) string {
 	if t.name == 'texture2d' {
 		return 'texture_2d<${t.elem}>'
 	}
+	if t.name == 'texture_storage_2d' {
+		return 'texture_storage_2d<${t.format}, ${t.access}>'
+	}
 	if t.name.len == 4 && t.name.starts_with('mat') {
 		d := t.name[3..4]
-		return 'mat${d}x${d}<f32>'
+		mut e := 'f32'
+		if t.elem != '' {
+			e = t.elem
+		}
+		return 'mat${d}x${d}<${e}>'
 	}
 	if t.elem != '' {
 		return '${t.name}<${t.elem}>'
@@ -2161,6 +2343,9 @@ fn slang_type(t RsType) string {
 	if t.name == 'atomic' {
 		return if t.elem == 'u32' { 'Atomic<uint>' } else { 'Atomic<int>' }
 	}
+	if is_cas_result_type(t.name) {
+		return '__atomic_compare_exchange_result<${t.elem}>'
+	}
 	if t.name == 'array' && t.elem != '' && t.count > 0 {
 		elem_t := RsType{ name: t.elem }
 		return '${slang_type(elem_t)}[${t.count}]'
@@ -2168,11 +2353,17 @@ fn slang_type(t RsType) string {
 	if t.name == 'texture2d' {
 		return 'Texture2D<float>'
 	}
+	if t.name == 'texture_storage_2d' {
+		return 'RWTexture2D<float4>'
+	}
 	if t.name == 'sampler' {
 		return 'SamplerState'
 	}
 	if t.name.starts_with('vec') && t.name.len == 4 {
 		d := t.name[3..4]
+		if t.elem == 'f16' {
+			return 'half${d}'
+		}
 		return if t.elem == 'u32' {
 			'uint${d}'
 		} else if t.elem == 'i32' {
@@ -2183,7 +2374,13 @@ fn slang_type(t RsType) string {
 	}
 	if t.name.starts_with('mat') && t.name.len == 4 {
 		d := t.name[3..4]
+		if t.elem == 'f16' {
+			return 'half${d}x${d}'
+		}
 		return 'float${d}x${d}'
+	}
+	if t.name == 'f16' {
+		return 'half'
 	}
 	match t.name {
 		'f32' {
@@ -2449,6 +2646,10 @@ fn emit_wgsl(prog &RsProgram) !string {
 		out += emit_stmts(f.body, false, '  ')
 		out += '}\n\n'
 	}
+	// WGSL requires an explicit enable directive for the f16 extension.
+	if out.contains('f16') && !out.starts_with('enable f16;') {
+		out = 'enable f16;\\n\\n' + out
+	}
 	// blocks end with a blank line; the final one is a single newline
 	if out.len > 0 && out[out.len - 1] == u8(10) {
 		return out[0..out.len - 1]
@@ -2497,7 +2698,12 @@ fn emit_slang(prog &RsProgram) !string {
 		}
 		out += slang_decl(g.typ, g.name)
 		if reg != '' && g.space != 'workgroup' {
-			kind := if g.typ.name == 'sampler' { 's' } else { 't' }
+			mut kind := 't'
+			if g.typ.name == 'sampler' {
+				kind = 's'
+			} else if g.space == 'storage' && g.typ.name == 'array' && g.typ.count < 0 {
+				kind = 'u'
+			}
 			out += ' : register(${kind}${reg}'
 			if space_out != '' {
 				out += ', space${space_out}'
@@ -2507,6 +2713,28 @@ fn emit_slang(prog &RsProgram) !string {
 		out += ';\n'
 	}
 	if prog.globals.len > 0 {
+		out += '\n'
+	}
+	// Runtime-sized storage arrays lower to RWStructuredBuffer<T>; their
+	// element count is only available through GetDimensions, so emit one
+	// overloaded helper per distinct element type for use in bounds guards.
+	mut seen_buf_types := []string{}
+	for g in prog.globals {
+		if g.space == 'storage' && g.typ.name == 'array' && g.typ.count < 0 {
+			mut buf_type := ''
+			if g.typ.elem == 'atomic' {
+				buf_type = 'RWStructuredBuffer<Atomic<uint>>'
+			} else {
+				elem_t := RsType{ name: g.typ.elem }
+				buf_type = 'RWStructuredBuffer<${slang_type(elem_t)}>'
+			}
+			if buf_type !in seen_buf_types {
+				seen_buf_types << buf_type
+				out += 'uint _rasm_len(${buf_type} b) { uint _n, _s; b.GetDimensions(_n, _s); return _n; }\n'
+			}
+		}
+	}
+	if seen_buf_types.len > 0 {
 		out += '\n'
 	}
 	// Slang/HLSL semantics must distinguish vertex inputs from outputs
@@ -2701,4 +2929,9 @@ pub fn compile_rasm_modules(mods []RasmModule, target ShaderLang) !string {
 		out = out[0..out.len - 1]
 	}
 	return out
+}
+
+fn is_cas_result_type(name string) bool {
+	return name in ['atomic_cas_result', 'atomic_compare_exchange_result',
+		'__atomic_compare_exchange_result']
 }

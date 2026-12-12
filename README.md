@@ -9,14 +9,22 @@ RasmAra is to graphics what [HarfAra](https://github.com/harfara/harfara) is to 
 
 ## Status
 
-Phase 0 (skeleton). See [ROADMAP.md](ROADMAP.md) and [GOAL.md](GOAL.md).
+Shipped through version 0.0.35 (see [CHANGELOG.md](CHANGELOG.md)): sokol, wgpu
+and native Vulkan backends; scene graph, mesh/material, forward PBR, shadowed
+PBR and deferred rendering with IBL; audio, immediate-mode UI and profiler;
+Metal/DX12 device paths; a playable demo; and the RasmShader compiler
+(Tier 1, WGSL + Slang). This session adds input state tracking, glTF loading
+(.glb/.gltf), text raster quads, gated DX12/Metal scene renderers, and
+RasmShader compute-profile increments. See [ROADMAP.md](ROADMAP.md) and
+[GOAL.md](GOAL.md).
 Rasm language semantics are normative in [LANGUAGE_SPEC.md](LANGUAGE_SPEC.md),
 with decisions and the PR #39 discrepancy matrix in [DECISIONS.md](DECISIONS.md).
 RasmShader is a reusable shader frontend: another V project can use
 `rasmara.shader` to parse, validate and compile `.rasm` files without a device
 or window. Slang remains the advanced compiler infrastructure. The
 cross-cutting Shader Toolchain track in ROADMAP.md does not change the product
-phases.
+phases. The shader module's release and compatibility model is in
+[docs/SHADER_COMPATIBILITY.md](docs/SHADER_COMPATIBILITY.md).
 
 ## Quick start
 

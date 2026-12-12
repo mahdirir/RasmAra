@@ -14,7 +14,7 @@ documented decision is not the same as an implemented emitter.
 | D3 | Index overflow / signedness | literal negative index passed to emitter; no signedness check | "no implicit conversions" only | §9.3 numeric rules, §10 index wording | Index evaluated with ordinary arithmetic then range-checked BEFORE offset math; no change to `u32` wrap. Implemented static rejection of negative/non-integer/OOB literals. |
 | D4 | Matrix constructor | `mat4<f32>(1.0)` forwarded to target; WGSL rejects it | §4 lists `matN` but defines no constructor semantics | §8.3/§10/§28 open question | Diagonal/scaled identity; explicit column order; column-major component order. WGSL scalar form expanded; Slang passes through with explicit layout flag. Implemented. |
 | D5 | Matrix layout | emitter used target defaults; `slangc` invoked with no layout flag | SPEC §4 "Slang lowers" only | §17 "recommended direction", §28 open | WGSL-compatible algorithm normative; `-matrix-layout-column-major` added explicitly. Implemented in `layout.v` + compiler arg. |
-| D6 | Atomics | none | SPEC §4 "compute future, not implemented" | §16.4 types + ops, ordering/scope open (§28 Q8) | Portable Core relaxed ops on `atomic<i32/u32>`; WGSL pointer builtins and Slang typed `Atomic<T>` methods both emitted and compiled. CAS result struct remains capability-gated. Implemented. |
+| D6 | Atomics | none | SPEC §4 "compute future, not implemented" | §16.4 types + ops, ordering/scope open (§28 Q8) | Portable Core relaxed ops on `atomic<i32/u32>`; WGSL pointer builtins and Slang typed `Atomic<T>` methods both emitted and compiled. CAS result struct now implemented (`atomic_cas_result`/`atomic_compare_exchange_result`). Implemented. |
 | D7 | Memory order/scope | none | not documented | §16.4 unresolved | Relaxed only, scope from address space, visibility via barriers; stronger order needs named capability. Specified; not emitted. |
 | D8 | Barriers/uniformity | none | not documented | §16.3 "must be reached uniformly" but no uniformity model, memory visibility open | Conservative uniform/varying propagation (including local bindings and loop conditions); divergent or early-exit paths rejected; WGSL and Slang barrier semantics mapped exactly. Validation implemented. |
 | D9 | `bool` in ABI | struct fields lowered to WGSL `bool` (not host-shareable-safe) | SPEC §4 lists `bool` as a type | §17 "choose one option" | Prohibited in host-shareable structs/interfaces; logical only in private space. Frontend validation implemented for resource structs. |
@@ -46,9 +46,10 @@ guard shape, compound writes, no early return).
 use the reflected bound-resource element count (WGSL `arrayLength`); no other category is
 indexable with a dynamic length. Unqueryable lengths are rejected, never silently omitted.
 **Rationale:** a guard needs a trustworthy bound; "assume a constant" is wrong for
-runtime arrays. **Mapping:** `arrayLength(&a)` in WGSL; Slang reflection minimum size /
-bound resource metadata. **Compatibility:** runtime arrays not accepted by `tier1`, so
-the rejection path is the only active one today. **Tests:** static-length guards,
+runtime arrays. **Mapping:** `arrayLength(&a)` in WGSL; Slang lowers storage
+runtime arrays to `RWStructuredBuffer<T>` with a `_rasm_len` helper for bounds
+guards. **Compatibility:** WGSL path implemented; Slang path now implemented
+(no longer rejected with the `runtime_array` capability). **Tests:** static-length guards,
 `RS_BND_UNBOUNDED` negative case in the spec/conformance corpus.
 
 ### D3 - Signed indices and wrapped unsigned arithmetic
@@ -119,10 +120,9 @@ WGSL mapping; no non-atomic lowering. **Mapping:** `atomicLoad/Store/Exchange/
 CompareExchangeWeak/Add/Sub/Min/Max/And/Or/Xor` (all take a pointer to the atomic
 location); Slang lowers through the typed `Atomic<T>` API (`.add()`, `.load()`,
 `.store()`, …), which compiles to real atomics on both WGSL and SPIR-V.
-**Compatibility:** new feature; cannot affect existing shaders. Tier-1 rejects
-compare-exchange with `atomic_cas_struct` because its `(old, exchanged)` result
-struct is not representable by the current AST; this is an explicitly reported
-subset limitation, not a weakening.
+**Compatibility:** new feature; cannot affect existing shaders. Compare-exchange now
+returns an `atomic_cas_result<T>` carrying `old_value` and `exchanged`; no longer
+a subset limitation.
 **Tests:** `shader/semantics_test.v` (emission on both targets, stage/type rejection).
 
 ### D11 - Portable memory orders and scopes

@@ -18,7 +18,15 @@ fn intrinsic_caps(name string) []string {
 		'atomic_compare_exchange' {
 			return ['atomic_cas_struct']
 		}
-		else {}
+		'atomic_fence' {
+			return ['atomic_order_strong']
+		}
+		'texture_store' {
+			return ['texture_storage']
+		}
+	}
+	if name == 'subgroup_barrier' || name.starts_with('subgroup_') {
+		return ['subgroup_scope']
 	}
 	return []string{}
 }
@@ -32,6 +40,11 @@ pub fn program_caps(prog &RsProgram) []string {
 				out << c
 			}
 		}
+		for a in f.param_attrs {
+			if a.contains('subgroup_') && 'subgroup_scope' !in out {
+				out << 'subgroup_scope'
+			}
+		}
 		for s in f.body {
 			stmt_collect_caps(s, mut out)
 		}
@@ -40,8 +53,32 @@ pub fn program_caps(prog &RsProgram) []string {
 		if g.typ.name == 'array' && g.typ.count < 0 && 'runtime_array' !in out {
 			out << 'runtime_array'
 		}
+		collect_type_caps(g.typ, mut out)
+	}
+	for f in prog.fns {
+		collect_type_caps(f.param_type, mut out)
+		collect_type_caps(f.ret_type, mut out)
+	}
+	for s in prog.structs {
+		for f in s.fields {
+			collect_type_caps(f.typ, mut out)
+		}
 	}
 	return out
+}
+
+fn collect_type_caps(t RsType, mut out []string) {
+	if t.name == 'texture_storage_2d' && 'texture_storage' !in out {
+		out << 'texture_storage'
+	}
+	if t.name.starts_with('mat') && t.elem == 'f16' {
+		if 'f16_matrix' !in out {
+			out << 'f16_matrix'
+		}
+	}
+	if t.name == 'array' {
+		collect_type_caps(RsType{ name: t.elem }, mut out)
+	}
 }
 
 fn stmt_collect_caps(s RsStmt, mut out []string) {
@@ -79,6 +116,15 @@ fn stmt_collect_caps(s RsStmt, mut out []string) {
 }
 
 fn expr_collect_caps(e &RsExpr, mut out []string) {
+	if e.kind == .call && e.text == 'atomic_fence' && 'atomic_order_strong' !in out {
+		out << 'atomic_order_strong'
+	}
+	if e.kind == .call && e.text.starts_with('atomic_') && atomic_op_args(e.text) >= 0 && e.args.len > atomic_op_args(e.text) && 'atomic_order_strong' !in out {
+		out << 'atomic_order_strong'
+	}
+	if e.kind == .call && e.text == 'texture_store' && 'texture_storage' !in out {
+		out << 'texture_storage'
+	}
 	for c in e.caps {
 		if c !in out {
 			out << c
@@ -288,6 +334,19 @@ fn atomic_op_args(name string) int {
 	return -1
 }
 
+// atomic_order_name reads an optional trailing memory-order argument. It
+// accepts either a bare identifier (acquire, ...) or a string literal.
+fn atomic_order_name(e &RsExpr) string {
+	if e.kind == .literal {
+		mut s := e.text
+		if s.len >= 2 && s[0] == u8(34) && s[s.len - 1] == u8(34) {
+			s = s[1..s.len - 1]
+		}
+		return s
+	}
+	return e.text
+}
+
 // check_intrinsic_semantics validates atomics, barriers and transpose. It is
 // called once per call node; children have already been visited by the caller.
 fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
@@ -297,8 +356,11 @@ fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
 	name := e.text
 	want := atomic_op_args(name)
 	if want >= 0 {
-		if e.args.len != want {
-			return error(sem_err(line, col, 'RS_ATOM_ARGS', '${name} expects ${want} argument(s)'))
+		mut has_order := false
+		if e.args.len == want || e.args.len == want + 1 {
+			has_order = e.args.len == want + 1
+		} else {
+			return error(sem_err(line, col, 'RS_ATOM_ARGS', '${name} expects ${want} or ${want + 1} argument(s)'))
 		}
 		pt := p.expr_type(e.args[0], line, col) or { RsType{} }
 		if pt.name != 'atomic' || pt.elem !in ['i32', 'u32'] {
@@ -307,8 +369,21 @@ fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
 		if p.current_stage != 'compute' {
 			return error(sem_err(line, col, 'RS_ATOM_STAGE', 'atomic operations are compute-only in tier1'))
 		}
+		if has_order {
+			order := atomic_order_name(e.args[want])
+			if order !in ['relaxed', 'acquire', 'release', 'acq_rel', 'seq_cst'] {
+				return error(sem_err(line, col, 'RS_ATOM_ORDER', '${name} has unknown memory order `${order}`'))
+			}
+			if order != 'relaxed' {
+				// capability collected in expr_collect_caps based on arg count
+			}
+		}
 		if name == 'atomic_compare_exchange' {
-			return error(sem_err(line, col, 'RS_CAP_UNSUPPORTED', 'compare-exchange result needs capability atomic_cas_struct'))
+			cmp_t := p.expr_type(e.args[1], line, col) or { RsType{} }
+			val_t := p.expr_type(e.args[2], line, col) or { RsType{} }
+			if cmp_t.name != pt.elem || val_t.name != pt.elem {
+				return error(sem_err(line, col, 'RS_ATOM_ARGS', '${name} arguments must have type ${pt.elem}'))
+			}
 		}
 		return
 	}
@@ -318,6 +393,24 @@ fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
 		}
 		if p.current_stage != 'compute' {
 			return error(sem_err(line, col, 'RS_SYNC_STAGE', '${name} is valid only in compute shaders'))
+		}
+		return
+	}
+	if name == 'subgroup_barrier' {
+		if e.args.len != 0 {
+			return error(sem_err(line, col, 'RS_SUBGROUP_ARGS', '${name} takes no arguments'))
+		}
+		if p.current_stage != 'compute' {
+			return error(sem_err(line, col, 'RS_SUBGROUP_STAGE', '${name} is valid only in compute shaders'))
+		}
+		return
+	}
+	if name.starts_with('subgroup_') {
+		if e.args.len != 1 {
+			return error(sem_err(line, col, 'RS_SUBGROUP_ARGS', '${name} expects one argument'))
+		}
+		if p.current_stage != 'compute' {
+			return error(sem_err(line, col, 'RS_SUBGROUP_STAGE', '${name} is valid only in compute shaders'))
 		}
 		return
 	}
@@ -357,6 +450,9 @@ fn builtin_allowed(stage string, name string) bool {
 	if name == 'global_invocation_id' || name == 'local_invocation_id' || name == 'workgroup_id' || name == 'num_workgroups' || name == 'local_invocation_index' {
 		return stage == 'compute'
 	}
+	if name == 'subgroup_invocation_id' || name == 'subgroup_size' {
+		return stage == 'compute'
+	}
 	if name == 'vertex_index' || name == 'instance_index' {
 		return stage == 'vertex'
 	}
@@ -367,7 +463,7 @@ fn builtin_allowed(stage string, name string) bool {
 }
 
 fn builtin_varying(name string) bool {
-	return name == 'local_invocation_id' || name == 'global_invocation_id' || name == 'local_invocation_index'
+	return name == 'local_invocation_id' || name == 'global_invocation_id' || name == 'local_invocation_index' || name == 'subgroup_invocation_id'
 }
 
 // param_varying_names validates stage builtins and returns the invocations

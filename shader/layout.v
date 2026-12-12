@@ -61,6 +61,9 @@ fn scalar_layout(name string, space AddressSpace) !LayoutInfo {
 		'f32', 'i32', 'u32' {
 			return LayoutInfo{ align: 4, size: 4, stride: 4 }
 		}
+		'f16' {
+			return LayoutInfo{ align: 2, size: 2, stride: 2 }
+		}
 		'bool' {
 			// bool has no fixed-width host representation in Rasm.
 			if space != .function_ {
@@ -76,19 +79,45 @@ fn scalar_layout(name string, space AddressSpace) !LayoutInfo {
 	return error('rasm: unknown scalar type `${name}`')
 }
 
-fn vec_layout(dim int) !LayoutInfo {
+fn vec_layout(dim int, elem string) !LayoutInfo {
 	if dim < 2 || dim > 4 {
 		return error('rasm: vector dimension ${dim} is not 2, 3 or 4')
 	}
+	mut sa := 4
+	mut ss := 4
+	if elem == 'f16' {
+		sa = 2
+		ss = 2
+	}
 	match dim {
 		2 {
-			return LayoutInfo{ align: 8, size: 8, stride: 8 }
+			mut align := sa * 2
+			if align < 4 {
+				align = 4
+			}
+			return LayoutInfo{ align: align, size: ss * 2, stride: ss * 2 }
 		}
 		3 {
-			return LayoutInfo{ align: 16, size: 12, stride: 16 }
+			mut align := sa * 3
+			if align < 8 {
+				align = 8
+			}
+			// round up align to power of two-ish: WGSL vec3<f32> align 16
+			if elem == 'f16' {
+				align = 8
+			} else {
+				align = 16
+			}
+			return LayoutInfo{ align: align, size: ss * 3, stride: align }
 		}
 		4 {
-			return LayoutInfo{ align: 16, size: 16, stride: 16 }
+			mut align := sa * 4
+			if elem == 'f16' {
+				align = 8
+			} else {
+				align = 16
+			}
+			return LayoutInfo{ align: align, size: ss * 4, stride: align }
 		}
 		else {}
 	}
@@ -110,15 +139,19 @@ fn (s AddressSpace) str() string {
 // matrix with a non-square dimension, or an unknown type is an error.
 pub fn layout(t LayoutType, space AddressSpace) !LayoutInfo {
 	match t.name {
-		'f32', 'i32', 'u32', 'bool', 'atomic' {
+		'f32', 'i32', 'u32', 'bool', 'atomic', 'f16' {
 			return scalar_layout(t.name, space)
 		}
 		'vec2', 'vec3', 'vec4' {
-			return vec_layout(t.name[3..4].int())
+			return vec_layout(t.name[3..4].int(), t.elem)
 		}
 		'mat2', 'mat3', 'mat4' {
 			d := t.name[3..4].int()
-			col := vec_layout(d) or { return err }
+			mut elem := 'f32'
+			if t.elem != '' {
+				elem = t.elem
+			}
+			col := vec_layout(d, elem) or { return err }
 			return LayoutInfo{ align: col.align, size: d * col.stride, stride: col.stride }
 		}
 		'array' {
@@ -189,5 +222,5 @@ pub fn from_rs(t RsType, space AddressSpace) !LayoutInfo {
 		}
 		return layout(LayoutType{ name: 'array', elem: t.elem, count: t.count }, space)
 	}
-	return layout(LayoutType{ name: t.name }, space)
+	return layout(LayoutType{ name: t.name, elem: t.elem }, space)
 }

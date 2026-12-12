@@ -14,7 +14,29 @@ Phases are sequential; each must ship a usable increment before the next starts.
 | 7 | Native Metal + DX12 | 6-12 mo |
 | 8 | Demo game + docs + vpm publish + optional vlib PR | 1-2 mo |
 
-## Current status (2026-11-28)
+## Current status (2026-12-12)
+- Shader toolchain: the release/compatibility model is documented in
+  `docs/SHADER_COMPATIBILITY.md`. The tree is formatted and warning-free; all
+  52 test files and the CPU-side verifier tools pass.
+- Shipped through version 0.0.35 (see CHANGELOG.md): P5 audio (miniaudio-backed),
+  immediate-mode UI with click arbitration and stable scoped IDs, and a profiler
+  with markers, counters, frame timing and bounded capture; P7 `MetalBackend` and
+  `Dx12Backend` device paths behind `-d metal_native` / `-d dx12_native`
+  (default builds stay portable and report "not linked"); native Vulkan scene
+  renderer (`backend.vulkan_render_scene`) with indexed draws and host readback,
+  verified on a real GPU; RS language additions (`for`, `enum` + `match`,
+  `array<T,N>`, `texture2d`/`sampler`, module composition); Slang compiler
+  bindings (SPIR-V/WGSL/DXIL + reflection); advanced rendering (bindless heap,
+  CPU BVH, meshlet partitioning, honest capability queries); and a playable
+  coin-chase demo (`examples/game.v`).
+- This session's increments: `rasmara.input` now tracks keyboard/mouse state
+  across frames (pressed/released, deltas, scroll); `asset.load_gltf` accepts
+  `.gltf` (external/data URIs) as well as `.glb`; `rasmara.text` rasterises
+  shaped glyphs to quads (`draw_quads`/`raster_quads`) and stamps them via
+  `draw2d`; native DX12 and Metal scene renderers added as gated scaffolding
+  behind `-d dx12_native` / `-d metal_native` (default builds report "not
+  linked"); RasmShader compute profile advanced (workgroup memory, atomics,
+  barriers, uniformity) per S3.
 - P4: `WgpuBackend` creates a real wgpu-native adapter/device with
   `-d wgpu_native`; all shaders compile to WGSL/GLES dialects. Browser runtime
   is BLOCKED by V 0.5.2: the C backend rejects `-os browser` and `-os wasi`
@@ -88,18 +110,28 @@ Statuses describe what is in the tree today; no completion dates are promised.
   builtins with stage checks, `var<workgroup>`, `var<storage, read|read_write>`
   with runtime-sized arrays, relaxed atomics and barriers with guarded WGSL
   emission, Slang `Atomic<T>`/barrier lowering, and conservative uniformity
-  rejection (including local-binding and loop propagation).
-- Not implemented: CAS result struct, subgroup scope, stronger memory orders,
-  Slang runtime arrays, and target execution. These remain explicit capabilities
+  rejection (including local-binding and loop propagation); CAS result struct
+  for compare-exchange (`atomic_cas_result`/`atomic_compare_exchange_result`
+  with `old_value`/`exchanged`); Slang runtime arrays
+  (`RWStructuredBuffer<T>` with `_rasm_len` helper for bounds guards); and
+  subgroup builtins (`subgroup_*`, `subgroup_barrier`,
+  `subgroup_invocation_id`, `subgroup_size`) behind the `subgroup_scope`
+  capability.
+- Not implemented: stronger memory orders (acquire/release/seq_cst) and target
+  execution (software or hardware compute). These remain explicit capabilities
   or postponed work; no executable compute support is claimed.
 
-### S4 - Independent consumer validation (partial)
-- `examples/independent_shader_consumer.v` compiles a `.rasm` file to WGSL and
+### S4 - Independent consumer validation (done)
+- `examples/independent_shader_consumer.v` and
+  `examples/second_shader_consumer.v` each compile a `.rasm` file to WGSL and
   Slang with only the compiler interface; `tools/verify_independent_consumer.v`
-  builds it against a copy of ONLY the shader sources as an external-style
-  consumer check.
-- Remaining: a second real consumer and a documented release/compatibility
-  model before considering a separate package or repository.
+  and `tools/verify_second_consumer.v` build them against a copy of ONLY the
+  shader sources as external-style consumer checks.
+- The release/compatibility model is documented in
+  `docs/SHADER_COMPATIBILITY.md`: versioned contracts (package, language tier,
+  artifact schema), capability negotiation, deprecation, extraction criteria
+  and a release checklist. Extraction into a separate package is deferred
+  until an external consumer needs it.
 
 ### S5 - Language semantics finalization (decisions done; conformance partial)
 - Finalized: bounds/zero-read/discard-write, index overflow interaction,
@@ -111,6 +143,6 @@ Statuses describe what is in the tree today; no completion dates are promised.
   (`shader/layout.v`), artifact schema 2, and conformance tests with a CPU
   reference using non-symmetric matrices.
 - Remaining backend conformance: WGSL runtime execution (naga validation now
-  runs in `tools/verify_wgsl.v`), software or hardware compute execution, CAS
-  result semantics, and stronger-order/subgroup capabilities. Report these as
+  runs in `tools/verify_wgsl.v`), software or hardware compute execution, and
+  stronger-order capabilities. Report these as
   SKIP or capability-rejected until actually executed.

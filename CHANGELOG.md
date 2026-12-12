@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] - 2026-11-30
+## [Unreleased] - 2026-12-01
 
 ### Added (Rasm language semantics)
 - Normative `LANGUAGE_SPEC.md` and `DECISIONS.md`: bounds/zero-read/discard-write,
@@ -41,6 +41,35 @@
   boundary and the cross-cutting Shader Toolchain track; the product phases and
   public shader APIs are unchanged. Compute text lowering (WGSL and Slang)
   is implemented for the portable subset; target execution is not claimed.
+
+### Added (this session's increments)
+- `rasmara.input`: full frame-aware input state tracking. `InputState` now
+  records keyboard/mouse down/pressed/released, mouse position and deltas,
+  and scroll accumulation; `update`/`handle_event`, `begin_frame`/`end_frame`,
+  and `key_down`/`key_pressed`/`key_released`/`mouse_pos`/`mouse_down`/
+  `mouse_pressed`/`mouse_released`/`mouse_delta`/`scroll_delta` queries.
+- `asset.load_gltf` now accepts `.gltf` (external and data URIs) in addition
+  to `.glb`; `asset.load_mesh` routes both extensions.
+- `rasmara.text`: `TextQuad` (with `Quad`/`GlyphQuad`/`TextGlyphQuad`/
+  `RasterQuad` aliases) and `draw_quads`/`raster_quads` (plus aliases and
+  free-function forms) rasterise shaped glyphs to ink quads; `TextRenderer.draw`
+  stamps them through `draw2d`.
+- RasmShader: CAS result type for compare-exchange
+  (`atomic_cas_result`/`atomic_compare_exchange_result` with `old_value` and
+  `exchanged`), `f16` element type for `vecN`/`matN`/`atomic` constructors,
+  and subgroup builtins (`subgroup_*`, `subgroup_barrier`,
+  `subgroup_invocation_id`, `subgroup_size`) gated by the `subgroup_scope`
+  capability.
+- Slang backend: runtime storage arrays now lower to `RWStructuredBuffer<T>`
+  with a `_rasm_len` helper for bounds guards (no longer capability-rejected).
+- Native DX12 and Metal scene renderers (`backend.dx12_render_scene`,
+  `backend.metal_render_scene`) as gated scaffolding behind `-d dx12_native`
+  / `-d metal_native` (default builds report "not linked").
+- CI builds `examples/game.v`.
+
+### Changed (this session)
+- CI harfara install is now optional (tolerates clone failure) and the
+  example build step was added.
 
 ## [0.0.35] - 2026-11-30
 

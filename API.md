@@ -1,7 +1,7 @@
 # API.md - RasmAra API reference
 
-Detailed signatures will be filled in as modules are implemented (Phases 1+).
-See SPEC.md for the contract and ROADMAP.md for status.
+Signatures reflect the shipped modules (through 0.0.35). See SPEC.md for the
+contract and ROADMAP.md for status.
 
 ## rasmara (root)
 - `version string`
@@ -99,7 +99,8 @@ tokenizer (annotation tokens use the full `@name` text); `transpile()` remains a
 legacy textual `mut` -> `var` helper and is not used by the compiler. The artifact
 schema was bumped from 1 to 2 (added capability, workgroup-size and layout
 fields); consumers should reject unknown schema versions. No existing public
-function signature was removed.
+function signature was removed. The release/compatibility model for the
+reusable shader module is documented in `docs/SHADER_COMPATIBILITY.md`.
 
 Original API entries:
 - `ShaderLang`, `ShaderSource`
@@ -176,3 +177,14 @@ Original API entries:
 ## rasmara.debug
 - `Profiler` with scoped markers, counters, frame timing, bounded capture
   history and `gfx` frame-stat snapshots; module-level helpers delegate to it
+
+## rasmara.audio
+- `AudioConfig`, `AudioDevice`, `default_config()`, `validate()`,
+  `open(config) !AudioDevice`, `new_audio_device(sample_rate, channels)`,
+  `push(frames, num_frames) !int`, `get_sample_rate()`, `suspended()`,
+  `is_open()`, `shutdown()`, `close()`
+
+## rasmara.ui
+- `Ui`, `WidgetHit`, `TextDrawer`; widgets: `label`, `button`, `checkbox`,
+  `slider`, `separator`, `button_at_width`; layout: `begin`, `end`,
+  `set_input`, `push_id`/`pop_id`
