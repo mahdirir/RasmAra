@@ -36,11 +36,19 @@ jobs:
         run: v test .
       - name: RasmShader independent consumer (no graphics runtime)
         run: v run tools/verify_independent_consumer.v
+      - name: RasmShader second independent consumer (no graphics runtime)
+        run: v run tools/verify_second_consumer.v
       - name: RasmShader command interface
         run: v run tools/rasmc.v --version
       - name: RasmShader WGSL validation (skips without naga)
         run: v run tools/verify_wgsl.v
+      - name: Sokol shader dialects (skips without sokol-shdc)
+        run: v run tools/verify_shader_targets.v
+      - name: RasmShader Slang emission (skips without slangc)
+        run: v run tools/verify_slang.v
       - name: RasmShader Slang compute lowering (skips without slangc)
         run: v run tools/verify_slang_compute.v
+      - name: RasmShader Slang compile + reflection (skips without slangc)
+        run: v run tools/verify_slang_compile.v
       - name: Build example game.v
         run: v -o "$RUNNER_TEMP/game" examples/game.v
