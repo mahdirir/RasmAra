@@ -56,13 +56,14 @@ Controls:
 Collect all eight coins before the 75-second timer runs out. Closing the window
 releases the audio device, sgl and gfx in the `cleanup` callback.
 
-The shipped `rasmara.input` module is still a placeholder, so keyboard and mouse
-state is read from the `window.AppCallbacks.event` callback (sokol events), the
-same pattern used by the other examples. The shipped text module shapes and
-measures strings but has no raster-to-quad draw call, so HUD strings are passed
-through `rasmara.text` for layout and their glyphs are stamped with a small
-built-in 5x7 bitmap font through `rasmara.draw2d`. Set `RASMARA_FONT` to a font
-file path to enable real text metrics; the demo runs without one.
+The shipped `rasmara.input` module tracks frame-aware keyboard and mouse state
+(`InputState`), but this demo reads sokol events directly from the
+`window.AppCallbacks.event` callback, the same pattern used by the other
+examples. `rasmara.text` shapes and measures strings and can rasterise shaped
+glyphs to quads (`draw_quads`); the demo uses it for layout and stamps the HUD
+glyphs with a small built-in 5x7 bitmap font through `rasmara.draw2d`. Set
+`RASMARA_FONT` to a font file path to enable real text metrics; the demo runs
+without one.
 
 See [docs/DEMO.md](docs/DEMO.md) for the design and the vpm publish checklist.
 

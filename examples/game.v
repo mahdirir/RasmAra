@@ -10,7 +10,6 @@ import os
 import rasmara.audio
 import rasmara.core
 import rasmara.draw2d
-import rasmara.input
 import rasmara.material
 import rasmara.maths
 import rasmara.mesh
@@ -53,7 +52,6 @@ mut:
 	draw          draw2d.Draw2D
 	audio_dev     audio.AudioDevice
 	audio_ok      bool
-	input_state   input.InputState
 	text_renderer text.TextRenderer
 	has_font      bool
 	pass_action   gfx.PassAction
@@ -93,7 +91,6 @@ fn init(user_data voidptr) {
 
 	app.draw = draw2d.Draw2D{ width: sapp.width(), height: sapp.height() }
 	app.draw.setup()
-	app.input_state = input.new_input_state()
 
 	app.audio_dev = audio.new_audio_device(44100, 2)
 	app.audio_ok = app.audio_dev.initialized

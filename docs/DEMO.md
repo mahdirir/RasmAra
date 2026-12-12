@@ -75,13 +75,12 @@ either panel.
 
 ## Limitations (current API, not platform claims)
 
-- `rasmara.input.InputState` is a placeholder with no key or mouse queries. The
-  demo keeps an instance in its app state for the eventual API, but reads real
-  input from the event callback, as the other shipped examples do.
-- `rasmara.text` shapes and measures text but exposes no raster-to-quad draw
-  function. HUD strings go through `shape_paragraph`/`measure` when a font is
-  set; their glyphs are drawn with a small built-in bitmap font. No font file is
-  required to run the demo.
+- `rasmara.input.InputState` tracks keyboard and mouse state, but the demo
+  reads input from the event callback, as the other shipped examples do.
+- `rasmara.text` shapes and measures text and can rasterise glyphs to quads
+  (`draw_quads`/`raster_quads`). HUD strings go through
+  `shape_paragraph`/`measure` when a font is set; their glyphs are drawn with a
+  small built-in bitmap font. No font file is required to run the demo.
 - Text metrics need `RASMARA_FONT=<file.ttf>` (harfara is an optional install,
   see README). Without it the HUD falls back to fixed-width metrics.
 - No physics, networking or asset-loading code is used; collisions are simple
