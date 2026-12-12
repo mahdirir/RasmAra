@@ -73,11 +73,13 @@ unspecified; existing shaders using vector columns keep their meaning. **Tests:*
 
 ### D5 - Scalar matrix construction
 **Answer:** `matN<f32>(s)` is a diagonal (scaled identity) matrix, not a fill.
-**Rationale:** matches Slang/HLSL scalar-matrix semantics; identity is the common case and
-the fully-filled alternative has no useful linear-algebra meaning. **Mapping:** both emitters expand the diagonal form explicitly (Slang/HLSL
-splats a lone scalar into all components, verified by lowering `float2x2(2.0)` to
-`mat2x2(2.0, 2.0, 2.0, 2.0)`), with `-matrix-layout-column-major` on Slang. **Compatibility:** previously accepted WGSL output was
-invalid; now it is valid. **Tests:** golden output for all N=2,3,4 plus non-identity `s`.
+**Rationale:** matches Slang/HLSL scalar-matrix semantics; identity is the common case
+and the fully-filled alternative has no useful linear-algebra meaning.
+**Mapping:** both emitters expand the diagonal form explicitly (Slang/HLSL splats a
+lone scalar into all components, verified by lowering `float2x2(2.0)` to
+`mat2x2(2.0, 2.0, 2.0, 2.0)`), with `-matrix-layout-column-major` on Slang.
+**Compatibility:** previously accepted WGSL output was invalid; now it is valid.
+**Tests:** golden output for all N=2,3,4 plus non-identity `s`.
 
 ### D6 - `m[index]` meaning
 **Answer:** returns column `index` as `vecN<f32>`; element access is `m[col][row]`.
@@ -165,7 +167,7 @@ in Rasm; documented boundary. **Compatibility:** none. **Tests:** documentation 
 
 ### D15 - Optional capabilities and metadata
 **Answer:** named capabilities (`atomic_cas_struct`, `atomic_order_strong`,
-`subgroup_scope`, `slang_matrix_components`, `f16_matrix`, `f64_matrix`,
+`subgroup_scope`, `f16_matrix`, `f64_matrix`,
 `texture_storage`, `texture_barrier`, `runtime_array`) are
 recorded in `ShaderArtifact.required_capabilities`; schema version 3. Missing capability
 => diagnostic naming it, never silent weakening. **Rationale:** "where supported" wording
@@ -186,8 +188,8 @@ The exact diff is saved as `docs/rfc39-companion-sync.patch`. It resolves the
 §10/§19 guard contradiction, adds matrix constructors/multiplication, barrier
 visibility and uniformity, atomic ordering/scopes, the layout algorithm,
 `bool` ABI exclusion, updated conformance requirements, and marks resolved
-open questions in §28. The PR #39 companion specification is therefore updated; the V-side integration
-RFC was not changed.
+open questions in §28. The PR #39 companion specification is therefore
+updated; the V-side integration RFC was not changed.
 
 ## Verification tiers actually reached
 

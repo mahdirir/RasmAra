@@ -34,6 +34,13 @@ jobs:
         run: v vet .
       - name: Test
         run: v test .
+      - name: Docs examples (v check-md)
+        run: |
+          mkdir -p "$HOME/.vmodules"
+          rm -rf "$HOME/.vmodules/rasmara"
+          cp -r . "$HOME/.vmodules/rasmara"
+          v check-md .
+        shell: bash
       - name: RasmShader independent consumer (no graphics runtime)
         run: v run tools/verify_independent_consumer.v
       - name: RasmShader second independent consumer (no graphics runtime)

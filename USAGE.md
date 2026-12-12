@@ -20,9 +20,12 @@ v install --local .    # from the repo root
 ```v
 import rasmara.shader
 
-wgsl := shader.compile_rasm(rasm_source, .wgsl) or {
-	eprintln(err.msg()) // "rasm: line N, col M: ..." for source errors
-	return
+fn compile(rasm_source string) string {
+	wgsl := shader.compile_rasm(rasm_source, .wgsl) or {
+		eprintln(err.msg()) // "rasm: line N, col M: ..." for source errors
+		return ''
+	}
+	return wgsl
 }
 ```
 
@@ -47,12 +50,15 @@ one call, without a device or external tool:
 ```v
 import rasmara.shader
 
-code, artifact := shader.compile_rasm_artifact(src, .wgsl) or {
-	eprintln(err.msg())
-	return
-}
-for e in artifact.entry_points {
-	println('${e.name}: ${e.stage}')
+fn describe(src string) {
+	code, artifact := shader.compile_rasm_artifact(src, .wgsl) or {
+		eprintln(err.msg())
+		return
+	}
+	println(code.len)
+	for e in artifact.entry_points {
+		println('${e.name}: ${e.stage}')
+	}
 }
 ```
 
@@ -110,8 +116,8 @@ decisions. The implemented Tier-1 subset is conservative:
   device-wide barrier exists.
 - `bool` is not host-shareable; workgroup memory is not zero-initialized and has
   no initializer. Runtime-sized storage arrays are guarded with `arrayLength` on
-  WGSL; Slang rejects them with `runtime_array`. Explicit-component matrix constructors now lower on Slang
-  (`slang_matrix_components`), column-major matching WGSL.
+  WGSL and lowered to structured buffers on Slang. Explicit-component matrix
+  constructors lower on Slang too, column-major matching WGSL.
 
 ```sh
 v test shader/semantics_test.v       # bounds, atomics, barriers, uniformity
@@ -163,7 +169,9 @@ the validation message (GUI apps have no stderr on Windows).
 
 ```sh
 # wgpu-native: set WGPU_NATIVE_DIR to a release dir (include/, lib/)
-v -d wgpu_native -cflags "-D RASMARA_WGPU_NATIVE -I<$WGPU_NATIVE_DIR/include> -L<$WGPU_NATIVE_DIR/lib> -lwgpu_native" examples/wgpu_device.v
+v -d wgpu_native \
+  -cflags "-D RASMARA_WGPU_NATIVE -I<$WGPU_NATIVE_DIR/include> -L<$WGPU_NATIVE_DIR/lib> -lwgpu_native" \
+  examples/wgpu_device.v
 
 # native Vulkan (vsl.vulkan + Vulkan SDK)
 v -d vulkan_native -cflags "-I<$VULKAN_SDK/Include>" examples/vulkan_backend_device.v
@@ -196,4 +204,5 @@ still compile and are checked by `verify_shader_targets`.
 
 ## CI
 
-GitHub Actions runs `v fmt -l`, `v vet`, `v test` on Windows/Linux/macOS. See `.github/workflows/ci.yml`.
+GitHub Actions runs `v fmt -l`, `v vet`, `v test` and the shader verifiers on
+Windows/Linux/macOS. See `.github/workflows/ci.yml`.

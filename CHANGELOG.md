@@ -124,6 +124,10 @@
 ### Changed (this session)
 - CI harfara install is now optional (tolerates clone failure) and the
   example build step was added.
+- Docs reconciled with measured behaviour and checked with `v check-md .`
+  (now a CI step): matrix component constructors lower on Slang, Slang runtime
+  arrays are structured buffers, USAGE snippets compile, and long lines were
+  wrapped.
 - Packaging: `v.mod` reports `0.0.35` (it was stale at `0.0.1`), matching
   `rasmara.version`. A clean-`VMODULES` consumer build was verified locally;
   see `docs/DEMO.md`.

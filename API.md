@@ -91,8 +91,8 @@ documented `matN<f32>(...)` constructor spelling. Guarded dynamic indexing is
 emitted for fixed arrays, vectors and matrices; out-of-range reads yield the
 element zero value and writes are discarded. Slang lowers relaxed atomics through
 `Atomic<T>` methods and barriers through group/device barrier intrinsics;
-explicit-component matrix constructors are rejected with
-named capabilities instead of weakening semantics. `bool` is not host-shareable.
+explicit-component matrix constructors lower column-major on both targets.
+`bool` is not host-shareable.
 Explicit atomic memory orders are accepted: `relaxed` on both targets, stronger
 orders behind the `atomic_order_strong` capability on Slang only (`MemoryOrder::*`);
 WGSL rejects them with `RS_ATOM_ORDER`.
@@ -156,7 +156,8 @@ Original API entries:
 - `render_shadow_map(mut sm, s, light_index, ready)` (owns its pass)
 
 ## Verification tools
-- `v run tools/verify_vulkan.v` — standalone native Vulkan render pass + draw + readback + pixel assert
+- `v run tools/verify_vulkan.v` — standalone native Vulkan render pass + draw +
+  readback + pixel assert
 - `v run tools/verify_vulkan_render.v` — the same path through `rasmara.backend`'s API
 - `v run tools/verify_wgpu.v` — wgpu-native instance + adapter + device
 - `v run tools/verify_wgpu_backend.v` — RasmAra WgpuBackend device

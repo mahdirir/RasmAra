@@ -191,13 +191,14 @@ synchronization (rendezvous).
 |---|---|---|---|---|
 | `workgroup_barrier()` | workgroup | workgroup memory, acquire-release | required | `workgroupBarrier()` |
 | `storage_barrier()` | workgroup | storage memory, acquire-release | required | `storageBarrier()` |
-| `texture_barrier()` | workgroup | handle memory, acquire-release | required | `textureBarrier()` (capability `texture_barrier`; Slang: `DeviceMemoryBarrier()`) |
+| `texture_barrier()` | workgroup | handle memory, acquire-release | required | `textureBarrier()` (capability `texture_barrier`) |
 
 A barrier is an execution rendezvous **and** a memory-visibility operation for its listed
 space. It is not an atomic, and an atomic is not a barrier. No portable device-wide
 barrier exists inside a dispatch; cross-workgroup phases use separate dispatches and host
 dependencies. All three are valid only in compute entry points and functions reachable
-from them, and MUST be invoked in uniform control flow (section 6).
+from them, and MUST be invoked in uniform control flow (section 6). Slang lowers
+`texture_barrier()` to `DeviceMemoryBarrier()`, the closest non-execution memory fence.
 
 ## 5. Matrix mathematics, constructors, layout
 

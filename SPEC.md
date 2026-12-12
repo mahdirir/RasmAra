@@ -49,7 +49,8 @@ scene <- {mesh, material}; text <- harfara.
 `rasmara.shader` is the exception to the "rendering modules depend on the
 compiler" rule: its non-test sources import only V stdlib modules (`os`,
 `json2`, `time`). They import no `rasmara.*` module at all, so the compiler can
-be copied or installed independently of the graphics runtime. `tools/verify_independent_consumer.v` enforces that property: it builds an
+be copied or installed independently of the graphics runtime.
+`tools/verify_independent_consumer.v` enforces that property: it builds an
 unchanged consumer against a copy containing ONLY `shader/*.v` (non-test).
 RasmAra-specific integration stays in the same module as thin adapters
 (`ShaderCache` and, when implemented, shader asset/pipeline selection), never
@@ -120,8 +121,10 @@ Pipelines take bindless indices, not descriptor sets.
     pub fn (cb CommandBuffer) set_vertex_buffer(slot int, b Buffer, offset u64)
     pub fn (cb CommandBuffer) set_index_buffer(b Buffer, format IndexFormat)
     pub fn (cb CommandBuffer) set_push_constants(data []u8, stages ShaderStageFlags)
-    pub fn (cb CommandBuffer) draw(vertex_count int, instance_count int, first_vertex int, first_instance int)
-    pub fn (cb CommandBuffer) draw_indexed(index_count int, instance_count int, first_index int, vertex_offset int, first_instance int)
+    pub fn (cb CommandBuffer) draw(vertex_count int, instance_count int,
+        first_vertex int, first_instance int)
+    pub fn (cb CommandBuffer) draw_indexed(index_count int, instance_count int,
+        first_index int, vertex_offset int, first_instance int)
     pub fn (cb CommandBuffer) draw_indirect(buf Buffer, offset u64, draw_count int, stride int)
     pub fn (cb CommandBuffer) dispatch(x int, y int, z int)
     pub fn (cb CommandBuffer) dispatch_indirect(buf Buffer, offset u64)
@@ -151,7 +154,8 @@ Barriers hidden behind render graph; manual barrier escape hatch exists
     pub fn (g &mut RenderGraph) create_texture(name string, desc TextureDesc) ResourceHandle
     pub fn (g &mut RenderGraph) create_buffer(name string, desc BufferDesc) ResourceHandle
     pub fn (g &mut RenderGraph) import_texture(name string, t Texture) ResourceHandle
-    pub fn (g &mut RenderGraph) add_pass(name string, setup fn (mut PassBuilder), execute fn (ctx PassContext))
+    pub fn (g &mut RenderGraph) add_pass(name string, setup fn (mut PassBuilder),
+        execute fn (ctx PassContext))
     pub fn (g &RenderGraph) execute(device &Device, cmd &mut CommandBuffer)
     pub fn (g &mut RenderGraph) reset()
 
@@ -275,7 +279,8 @@ Forward renderer in P3; deferred + RT in P6.
 ### 3.6 Text (harfara integration)
 
     pub fn new_text_renderer(device &Device, cfg TextRendererConfig) !TextRenderer
-    pub fn (tr &mut TextRenderer) draw(text string, x, y f32, size f32, color Color, opts TextDrawOpts)
+    pub fn (tr &mut TextRenderer) draw(text string, x, y f32, size f32, color Color,
+        opts TextDrawOpts)
     pub fn (tr &mut TextRenderer) measure(text string, size f32) (f32, f32)
     pub fn (tr &mut TextRenderer) shape_paragraph(text string, size f32, max_width f32) []ShapedLine
 
@@ -315,7 +320,11 @@ OpenGL, CUDA, WebGPU, CPU, and supports modules, generics, interfaces, autodiff.
 Example:
 
     struct VertexIn  { position: vec3<f32>; normal: vec3<f32>; uv: vec2<f32> }
-    struct VertexOut { @builtin(position) pos: vec4<f32>; @location(0) n: vec3<f32>; @location(1) uv: vec2<f32> }
+    struct VertexOut {
+        @builtin(position) pos: vec4<f32>
+        @location(0) n: vec3<f32>
+        @location(1) uv: vec2<f32>
+    }
 
     @vertex
     fn vs_main(in: VertexIn) -> VertexOut {
@@ -404,10 +413,10 @@ uniformity validation. The canonical Slang path lowers the same portable atomics
 and barriers through typed `Atomic<T>` methods and group/device barrier intrinsics,
 verified against WGSL and SPIR-V output. Runtime-sized storage arrays are
 implemented on WGSL with `arrayLength` guards and on Slang as
-`RWStructuredBuffer` with a length helper; CAS result structs and stronger memory
-orders lower on Slang (`MemoryOrder::*`), while WGSL rejects stronger orders, and
-explicit-component matrix constructors on Slang are rejected with named
-capability diagnostics rather than emitting weaker operations. No target
+`RWStructuredBuffer` with a length helper; CAS result structs are WGSL-only
+(Slang returns the old value), and stronger memory orders lower on Slang
+(`MemoryOrder::*`) while WGSL rejects them. Capability diagnostics name the
+missing feature rather than emitting weaker operations. No target
 execution is claimed for compute; the host/runtime synchronization boundary stays
 in RasmAra/V RFC #39 integration, not in the Rasm language.
 

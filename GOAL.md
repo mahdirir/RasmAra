@@ -41,7 +41,8 @@ will adopt only where it improves rendering, simulation or game capabilities.
 
 In scope:
 - Windowing, input, events (replacing sokol app / SDL / glfw).
-- Mid-level graphics: Device, Queue, CommandBuffer, resources, pipelines, shaders, sync, render graph, bindless, memory.
+- Mid-level graphics: Device, Queue, CommandBuffer, resources, pipelines,
+  shaders, sync, render graph, bindless, memory.
 - High-level: 2D draw, 3D scene (camera, mesh, material, light), assets, text, audio, UI.
 - Shader language: RasmShader (RS), a V-flavored front-end lowering to Slang.
 - Backends: sokol (P1), wgpu (P4), native Vulkan/Metal/DX12 (P6/P7).
