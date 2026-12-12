@@ -192,6 +192,12 @@ fn test_uniform_array_stride_must_be_wgsl_compatible() {
 	assert ok.contains('var<uniform> u: array<vec4<f32>, 4>;'), ok
 }
 
+fn test_f16_preamble_uses_real_newlines() {
+	out := sem_ok('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n let h: vec2<f16> = vec2<f16>(0.5, 0.25)\n return vec4<f32>(f32(h.x), f32(h.y), 0.0, 1.0)\n}\n', .wgsl)
+	assert out.starts_with('enable f16;\n\n'), out
+	assert !out.contains('\\n'), out
+}
+
 fn test_matrix_products_use_mul_on_slang() {
 	src := 'struct P { m: mat4<f32> }\n@group(0) @binding(0) var<uniform> params: P\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n return params.m * vec4<f32>(f32(i), 0.0, 0.0, 1.0)\n}\n'
 	wgsl := sem_ok(src, .wgsl)

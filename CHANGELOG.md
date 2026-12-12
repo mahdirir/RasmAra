@@ -43,6 +43,9 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- The WGSL f16 preamble now uses real newlines; `enable f16;` was emitted
+  with literal `\n` text, which made every f16 shader invalid. An f16 shader
+  is now naga-validated.
 - Uniform buffers: arrays whose element stride is not a multiple of 16 are
   rejected with `RS_ABI_UNIFORM` instead of emitting WGSL that naga rejects,
   and `array<vec4, N>` now spells its element as `vec4<f32>`.

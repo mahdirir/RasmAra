@@ -41,6 +41,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
 }
 '
 
+const f16_src = '
+struct A { x: f32 }
+@fragment
+fn fs_half(in: A) -> @location(0) vec4<f32> {
+  let h: vec2<f16> = vec2<f16>(0.5, 0.25)
+  return vec4<f32>(f32(h.x), f32(h.y), 0.0, 1.0)
+}
+'
+
 fn find_naga() string {
 	mut candidates := []string{}
 	cargo := os.getenv('CARGO_HOME')
@@ -81,6 +90,10 @@ fn main() {
 		exit(1)
 	}
 	validate(naga, work, 'compute', compute_src) or {
+		eprintln('FAIL: ${err.msg()}')
+		exit(1)
+	}
+	validate(naga, work, 'f16', f16_src) or {
 		eprintln('FAIL: ${err.msg()}')
 		exit(1)
 	}

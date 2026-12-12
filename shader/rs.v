@@ -2834,7 +2834,7 @@ fn emit_wgsl(prog &RsProgram) !string {
 	}
 	// WGSL requires an explicit enable directive for the f16 extension.
 	if out.contains('f16') && !out.starts_with('enable f16;') {
-		out = 'enable f16;\\n\\n' + out
+		out = 'enable f16;\n\n' + out
 	}
 	// blocks end with a blank line; the final one is a single newline
 	if out.len > 0 && out[out.len - 1] == u8(10) {
