@@ -127,7 +127,8 @@ Statuses describe what is in the tree today; no completion dates are promised.
   `atomic_order_strong` capability (`MemoryOrder::*`); WGSL rejects them instead
   of weakening. Compute execution is verified on the GPU:
   `tools/verify_compute_exec.v` runs a Rasm compute shader (Rasm -> Slang ->
-  SPIR-V -> Vulkan dispatch -> readback) and asserts its numerical result.
+  SPIR-V -> Vulkan dispatch -> readback) using workgroup memory, barriers and
+  atomics, and asserts its numerical result.
 
 ### S4 - Independent consumer validation (done)
 - `examples/independent_shader_consumer.v` and

@@ -46,7 +46,9 @@
 - Compute execution: `examples/compute_exec.v` and
   `tools/verify_compute_exec.v` run a Rasm compute shader on the GPU
   (Rasm -> Slang -> SPIR-V -> Vulkan dispatch via vsl.vulkan -> readback) and
-  assert its numerical result.
+  assert its numerical result. The shader uses workgroup memory, two
+  barriers, a workgroup atomic counter and an atomic load, so those compute
+  features are validated by execution, not just by text lowering.
 - `rasmara.maths`: added `Quat` (axis-angle constructor, Hamilton product,
   conjugate, rotate, to_mat4, slerp) and `Transform` (TRS matrix and point
   transform), completing the module map already documented in README. Covered

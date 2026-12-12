@@ -21,11 +21,21 @@ import vsl.vulkan
 const compute_src = '
 @group(0) @binding(0) var<storage, read_write> data: array<f32>
 
+var<workgroup> tile: array<f32, 256>
+var<workgroup> local_count: atomic<u32>
+
 @compute
 @workgroup_size(256, 1, 1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
-	let i: u32 = gid.x
-	data[i] = data[i] * 2.0 + 1.0
+	if gid.x == 0 {
+		atomic_store(local_count, 0)
+	}
+	workgroup_barrier()
+	tile[gid.x] = data[gid.x] * 2.0
+	atomic_add(local_count, 1)
+	workgroup_barrier()
+	let n: u32 = atomic_load(local_count)
+	data[gid.x] = tile[gid.x] + f32(n)
 }
 '
 
@@ -87,10 +97,12 @@ fn main() {
 	out = buf.store(mut out) or { fail('readback: ${err.msg()}') }
 	for i in 0 .. elements {
 		got := binary.little_endian_f32_at(out, i * 4)
-		want := input[i] * 2.0 + 1.0
+		// tile[i] = input[i] * 2, then every invocation adds one to the
+		// workgroup counter (256 invocations), read back after a barrier.
+		want := input[i] * 2.0 + f32(elements)
 		if math.abs(got - want) > 0.0001 {
 			fail('element ${i}: got ${got}, want ${want}')
 		}
 	}
-	println('PASS: Rasm compute shader executed on the GPU (${elements} elements, Rasm -> Slang -> SPIR-V -> Vulkan)')
+	println('PASS: Rasm compute shader executed on the GPU (${elements} elements, workgroup memory + barriers + atomics, Rasm -> Slang -> SPIR-V -> Vulkan)')
 }
