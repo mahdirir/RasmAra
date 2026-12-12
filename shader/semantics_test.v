@@ -236,3 +236,20 @@ fn test_subgroup_arity() {
 	msg2 := sem_err('${compute_base} let x: u32 = subgroup_add()\n}\n', .wgsl)
 	assert msg2.contains('RS_SUBGROUP_ARGS'), msg2
 }
+
+fn test_texture_barrier_lowers_per_target() {
+	src := '${compute_base} texture_barrier()\n}\n'
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('textureBarrier();'), wgsl
+	slang := sem_ok(src, .slang)
+	assert slang.contains('DeviceMemoryBarrier();'), slang
+	_, art := shader.compile_rasm_artifact(src, .wgsl) or { panic(err.msg()) }
+	assert 'texture_barrier' in art.required_capabilities, art.required_capabilities.str()
+}
+
+fn test_texture_barrier_stage_and_args() {
+	msg := sem_err('struct A { x: f32 }\n@fragment\nfn f(in: A) -> @location(0) vec4<f32> {\n texture_barrier()\n return vec4(in.x, 0.0, 0.0, 1.0)\n}\n', .wgsl)
+	assert msg.contains('RS_SYNC_STAGE'), msg
+	msg2 := sem_err('${compute_base} texture_barrier(1)\n}\n', .wgsl)
+	assert msg2.contains('RS_SYNC_ARGS'), msg2
+}

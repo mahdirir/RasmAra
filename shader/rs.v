@@ -1957,6 +1957,7 @@ fn wgsl_intrinsic_name(name string) string {
 		'atomic_xor' { return 'atomicXor' }
 		'workgroup_barrier' { return 'workgroupBarrier' }
 		'storage_barrier' { return 'storageBarrier' }
+		'texture_barrier' { return 'textureBarrier' }
 		'subgroup_barrier' { return 'subgroupBarrier' }
 		'subgroup_add' { return 'subgroupAdd' }
 		'subgroup_mul' { return 'subgroupMul' }
@@ -2254,6 +2255,11 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 			}
 			if slang && e.text == 'storage_barrier' {
 				return 'DeviceMemoryBarrierWithGroupSync()'
+			}
+			if slang && e.text == 'texture_barrier' {
+				// No texture-specific barrier exists in Slang/HLSL; a device
+				// memory fence orders UAV writes and reads conservatively.
+				return 'DeviceMemoryBarrier()'
 			}
 			// WGSL atomic builtins take a pointer to the atomic location and
 			// have no memory-order parameter. The frontend only lets explicit

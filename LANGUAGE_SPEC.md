@@ -191,7 +191,7 @@ synchronization (rendezvous).
 |---|---|---|---|---|
 | `workgroup_barrier()` | workgroup | workgroup memory, acquire-release | required | `workgroupBarrier()` |
 | `storage_barrier()` | workgroup | storage memory, acquire-release | required | `storageBarrier()` |
-| `texture_barrier()` | workgroup | handle memory, acquire-release | required | `textureBarrier()` (optional cap) |
+| `texture_barrier()` | workgroup | handle memory, acquire-release | required | `textureBarrier()` (capability `texture_barrier`; Slang: `DeviceMemoryBarrier()`) |
 
 A barrier is an execution rendezvous **and** a memory-visibility operation for its listed
 space. It is not an atomic, and an atomic is not a barrier. No portable device-wide

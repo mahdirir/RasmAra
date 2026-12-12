@@ -24,6 +24,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
   atomic_add(counter, 1, acq_rel)
   atomic_store(counter, gid.x, release)
   atomic_fence(seq_cst)
+  texture_barrier()
   workgroup_barrier()
 }
 '
@@ -60,6 +61,7 @@ fn main() {
 		|| !slang.contains('counter.store(gid.x, MemoryOrder::Release)')
 		|| !slang.contains('WaveActiveSum(i)')
 		|| !slang.contains('AllMemoryBarrier()')
+		|| !slang.contains('DeviceMemoryBarrier()')
 		|| !slang.contains('GroupMemoryBarrierWithGroupSync()') {
 		eprintln('FAIL: portable atomics/orders/barriers were not lowered through the Slang typed API')
 		exit(1)

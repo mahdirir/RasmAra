@@ -28,6 +28,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
   let i: f32 = tile[gid.x]
   tile[gid.x] = i + 1.0
   atomic_add(counter, 1, relaxed)
+  texture_barrier()
   workgroup_barrier()
 }
 '

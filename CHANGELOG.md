@@ -43,6 +43,10 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- `texture_barrier()` is now validated (zero arguments, compute only), lowers
+  to WGSL `textureBarrier()` and Slang `DeviceMemoryBarrier()` (no
+  texture-specific barrier exists in HLSL), and reports the `texture_barrier`
+  capability.
 - Subgroups: `subgroup_invocation_id()`/`subgroup_size()` are accepted (the
   zero-argument arity was wrongly rejected) and both targets lower the subgroup
   builtins - WGSL emits `enable subgroups;` plus the `subgroup*` builtins, and

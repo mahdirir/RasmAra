@@ -24,6 +24,9 @@ fn intrinsic_caps(name string) []string {
 		'texture_store' {
 			return ['texture_storage']
 		}
+		'texture_barrier' {
+			return ['texture_barrier']
+		}
 	}
 	if name == 'subgroup_barrier' || name.starts_with('subgroup_') {
 		return ['subgroup_scope']
@@ -422,7 +425,7 @@ fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
 		}
 		return
 	}
-	if name == 'workgroup_barrier' || name == 'storage_barrier' {
+	if name == 'workgroup_barrier' || name == 'storage_barrier' || name == 'texture_barrier' {
 		if e.args.len != 0 {
 			return error(sem_err(line, col, 'RS_SYNC_ARGS', '${name} takes no arguments'))
 		}
