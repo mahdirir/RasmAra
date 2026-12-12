@@ -34,6 +34,7 @@ pub mut:
 
 // --- Vec3 helpers ---
 
+// + adds two vectors componentwise.
 pub fn (a Vec3) + (b Vec3) Vec3 {
 	return Vec3{a.x + b.x, a.y + b.y, a.z + b.z}
 }
@@ -99,7 +100,8 @@ pub fn perspective(fov f32, aspect f32, near f32, far f32) Mat4 {
 	return r
 }
 
-// ortho builds an orthographic projection matrix.
+// ortho builds an orthographic projection matrix (OpenGL clip space, matching
+// perspective). Column-major: translation lives in the fourth column.
 pub fn ortho(left f32, right f32, bottom f32, top f32, near f32, far f32) Mat4 {
 	rml := right - left
 	tmb := top - bottom
@@ -107,15 +109,15 @@ pub fn ortho(left f32, right f32, bottom f32, top f32, near f32, far f32) Mat4 {
 	mut r := Mat4{}
 	if rml != 0 {
 		r.m[0] = 2.0 / rml
-		r.m[3] = -(right + left) / rml
+		r.m[12] = -(right + left) / rml
 	}
 	if tmb != 0 {
 		r.m[5] = 2.0 / tmb
-		r.m[7] = -(top + bottom) / tmb
+		r.m[13] = -(top + bottom) / tmb
 	}
 	if fmn != 0 {
-		r.m[10] = 2.0 / fmn
-		r.m[11] = -(far + near) / fmn
+		r.m[10] = -2.0 / fmn
+		r.m[14] = -(far + near) / fmn
 	}
 	r.m[15] = 1.0
 	return r
@@ -132,7 +134,7 @@ pub fn look_at(eye Vec3, center Vec3, up Vec3) Mat4 {
 		s = s.scale(1.0 / slen)
 	}
 	u := s.cross(f)
-	mut r := Mat4{}
+	mut r := identity()
 	r.m[0] = s.x
 	r.m[1] = u.x
 	r.m[2] = -f.x
@@ -142,10 +144,11 @@ pub fn look_at(eye Vec3, center Vec3, up Vec3) Mat4 {
 	r.m[8] = s.z
 	r.m[9] = u.z
 	r.m[10] = -f.z
-	r.m[3] = -s.dot(eye)
-	r.m[7] = -u.dot(eye)
-	r.m[11] = f.dot(eye)
-	r.m[15] = 1.0
+	// Translation belongs to the fourth column of a column-major view matrix;
+	// m[3]/m[7]/m[11] would be the bottom row.
+	r.m[12] = -s.dot(eye)
+	r.m[13] = -u.dot(eye)
+	r.m[14] = f.dot(eye)
 	return r
 }
 

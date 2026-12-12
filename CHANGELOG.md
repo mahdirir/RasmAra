@@ -43,6 +43,13 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Fixed `maths.look_at` and `maths.ortho`: they wrote the translation into the
+  bottom row (`m[3]`/`m[7]`/`m[11]`) instead of the fourth column of the
+  column-major matrix, so view and orthographic projections were untranslated.
+  `perspective` was already correct and now has a near/far convention test.
+- Added `shadows/shadows_test.v` (light-space centering, scene-radius coverage,
+  depth monotonicity), `material/material_test.v` (PBR defaults), and
+  `maths.look_at`/`perspective` tests.
 - Runtime-sized arrays of structs can be dynamically indexed: the bounds
   guard's zero value is the struct's no-argument constructor (`P()`), accepted
   by both WGSL and Slang (previously `RS_BND_UNBOUNDED`).
