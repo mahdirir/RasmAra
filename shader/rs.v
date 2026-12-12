@@ -1496,6 +1496,11 @@ fn (p &RsParser) check_texture_call(e &RsExpr, line int, col int) ! {
 	if e.text != 'texture' {
 		return
 	}
+	// texture() maps to textureSample/.Sample, which use implicit derivatives
+	// and are only valid in fragment shaders (measured: naga rejects vertex).
+	if p.current_stage != 'fragment' {
+		return error('rasm: line ${line}, col ${col}: texture() is fragment-only (implicit derivatives)')
+	}
 	if e.args.len < 3 || e.args.len > 4 {
 		return error('rasm: line ${line}, col ${col}: texture() needs (texture2d, sampler, uv)')
 	}

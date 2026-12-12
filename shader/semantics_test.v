@@ -192,6 +192,11 @@ fn test_uniform_array_stride_must_be_wgsl_compatible() {
 	assert ok.contains('var<uniform> u: array<vec4<f32>, 4>;'), ok
 }
 
+fn test_texture_sampling_is_fragment_only() {
+	msg := sem_err('struct In { uv: vec2<f32> }\n@group(0) @binding(0) let tex: texture2d<f32>\n@group(0) @binding(1) let samp: sampler\n@vertex\nfn vs_main(in: In) -> @builtin(position) vec4<f32> {\n return texture(tex, samp, in.uv)\n}\n', .wgsl)
+	assert msg.contains('fragment-only'), msg
+}
+
 fn test_runtime_array_of_structs_is_guarded() {
 	src := 'struct P { x: f32 }\n@group(0) @binding(0) var<storage, read_write> data: array<P>\n@compute\n@workgroup_size(1, 1, 1)\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {\n let p: P = data[gid.x]\n data[gid.x] = p\n}\n'
 	wgsl := sem_ok(src, .wgsl)

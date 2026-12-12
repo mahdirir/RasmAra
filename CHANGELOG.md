@@ -43,6 +43,9 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- `texture()` is now rejected outside fragment shaders: it lowers to
+  `textureSample`/`.Sample`, which need implicit derivatives (naga rejects the
+  vertex-stage output as "operations forbidden at this stage").
 - Fixed `maths.look_at` and `maths.ortho`: they wrote the translation into the
   bottom row (`m[3]`/`m[7]`/`m[11]`) instead of the fourth column of the
   column-major matrix, so view and orthographic projections were untranslated.
