@@ -160,3 +160,52 @@ fn test_artifact_reports_atomic_order_strong_capability() {
 	_, art := shader.compile_rasm_artifact(src, .slang) or { panic(err.msg()) }
 	assert 'atomic_order_strong' in art.required_capabilities, 'atomic_fence should require atomic_order_strong: ${art.required_capabilities}'
 }
+
+fn test_explicit_relaxed_order_is_the_portable_default() {
+	src := '${compute_base} atomic_add(counter, 1, relaxed)\n}\n'
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('atomicAdd(&counter, 1);'), wgsl
+	slang := sem_ok(src, .slang)
+	assert slang.contains('counter.add(1, MemoryOrder::Relaxed);'), slang
+}
+
+fn test_strong_orders_lower_on_slang() {
+	orders := {
+		'acquire': 'MemoryOrder::Acquire'
+		'release': 'MemoryOrder::Release'
+		'acq_rel': 'MemoryOrder::AcquireRelease'
+		'seq_cst': 'MemoryOrder::SeqCst'
+	}
+	for order, expected in orders {
+		out := sem_ok('${compute_base} atomic_add(counter, 1, ${order})\n}\n', .slang)
+		assert out.contains('counter.add(1, ${expected});'), '${order}: ${out}'
+	}
+}
+
+fn test_strong_order_is_rejected_on_wgsl_not_weakened() {
+	msg := sem_err('${compute_base} atomic_add(counter, 1, acquire)\n}\n', .wgsl)
+	assert msg.contains('RS_ATOM_ORDER'), msg
+}
+
+fn test_order_must_match_the_operation() {
+	msg := sem_err('${compute_base} atomic_store(counter, 1, acquire)\n}\n', .wgsl)
+	assert msg.contains('RS_ATOM_ORDER'), msg
+	msg2 := sem_err('${compute_base} atomic_load(counter, release)\n}\n', .wgsl)
+	assert msg2.contains('RS_ATOM_ORDER'), msg2
+}
+
+fn test_atomic_fence_lowers_on_slang_and_is_rejected_on_wgsl() {
+	out := sem_ok('${compute_base} atomic_fence(seq_cst)\n}\n', .slang)
+	assert out.contains('AllMemoryBarrier();'), out
+	msg := sem_err('${compute_base} atomic_fence()\n}\n', .wgsl)
+	assert msg.contains('RS_ATOM_ORDER'), msg
+}
+
+fn test_explicit_relaxed_order_needs_no_capability() {
+	src := '${compute_base} atomic_add(counter, 1, relaxed)\n}\n'
+	_, art := shader.compile_rasm_artifact(src, .slang) or { panic(err.msg()) }
+	assert 'atomic_order_strong' !in art.required_capabilities, art.required_capabilities.str()
+	src2 := '${compute_base} atomic_add(counter, 1, acquire)\n}\n'
+	_, art2 := shader.compile_rasm_artifact(src2, .slang) or { panic(err.msg()) }
+	assert 'atomic_order_strong' in art2.required_capabilities, art2.required_capabilities.str()
+}

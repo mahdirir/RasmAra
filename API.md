@@ -91,8 +91,11 @@ documented `matN<f32>(...)` constructor spelling. Guarded dynamic indexing is
 emitted for fixed arrays, vectors and matrices; out-of-range reads yield the
 element zero value and writes are discarded. Slang lowers relaxed atomics through
 `Atomic<T>` methods and barriers through group/device barrier intrinsics;
-explicit-component matrix constructors and CAS result structs are rejected with
+explicit-component matrix constructors are rejected with
 named capabilities instead of weakening semantics. `bool` is not host-shareable.
+Explicit atomic memory orders are accepted: `relaxed` on both targets, stronger
+orders behind the `atomic_order_strong` capability on Slang only (`MemoryOrder::*`);
+WGSL rejects them with `RS_ATOM_ORDER`.
 
 Compatibility notes: `lex()` is now a typed view over the authoritative
 tokenizer (annotation tokens use the full `@name` text); `transpile()` remains a

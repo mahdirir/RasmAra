@@ -126,11 +126,17 @@ a subset limitation.
 **Tests:** `shader/semantics_test.v` (emission on both targets, stage/type rejection).
 
 ### D11 - Portable memory orders and scopes
-**Answer:** relaxed only; scope implied by address space (workgroup or storage); no
-acquire/release/seq_cst names, no subgroup scope. **Rationale:** WGSL §14.5.4 specifies
-Relaxed for all atomics; claiming stronger would be unsound. **Mapping:** WGSL atomics
-directly; visibility through barriers. **Compatibility:** stronger-order programs are
-rejected, not weakened. **Tests:** negative test for explicit order argument.
+**Answer:** relaxed in Portable Core; `acquire`/`release`/`acq_rel`/`seq_cst` behind the
+`atomic_order_strong` capability; scope implied by address space (workgroup or storage);
+no subgroup scope. **Rationale:** WGSL §14.5.4 specifies Relaxed for all atomics, so
+stronger orders cannot be claimed there; Slang/SPIR-V do implement them.
+**Mapping:** WGSL atomics directly (explicit relaxed dropped, stronger rejected);
+Slang `Atomic<T>` methods with `MemoryOrder::*`; `atomic_fence` lowers to
+`AllMemoryBarrier()` on Slang only. **Compatibility:** stronger-order programs compile
+for Slang (previously they emitted invalid code) and are rejected for WGSL with
+`RS_ATOM_ORDER`, never weakened. **Tests:** `shader/semantics_test.v` (order lowering,
+WGSL rejection, order/operation rules, capability reporting) and
+`tools/verify_slang_compute.v` (slangc compiles the ordered output).
 
 ### D12 - Barrier visibility
 **Answer:** `workgroup_barrier()` = workgroup execution rendezvous + acquire-release

@@ -117,9 +117,11 @@ Statuses describe what is in the tree today; no completion dates are promised.
   subgroup builtins (`subgroup_*`, `subgroup_barrier`,
   `subgroup_invocation_id`, `subgroup_size`) behind the `subgroup_scope`
   capability.
-- Not implemented: stronger memory orders (acquire/release/seq_cst) and target
-  execution (software or hardware compute). These remain explicit capabilities
-  or postponed work; no executable compute support is claimed.
+- Stronger memory orders are implemented for the Slang target behind the
+  `atomic_order_strong` capability (`MemoryOrder::*`); WGSL rejects them instead
+  of weakening. Not implemented: target execution (software or hardware compute).
+  These remain explicit capabilities or postponed work; no executable compute
+  support is claimed.
 
 ### S4 - Independent consumer validation (done)
 - `examples/independent_shader_consumer.v` and

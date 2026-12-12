@@ -20,7 +20,9 @@ var<workgroup> counter: atomic<u32>
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
   let i: f32 = tile[gid.x]
   tile[gid.x] = i + 1.0
-  atomic_add(counter, 1)
+  atomic_add(counter, 1, acq_rel)
+  atomic_store(counter, gid.x, release)
+  atomic_fence(seq_cst)
   workgroup_barrier()
 }
 '
@@ -53,8 +55,11 @@ fn main() {
 		eprintln('FAIL: ${err.msg()}')
 		exit(1)
 	}
-	if !slang.contains('counter.add(1)') || !slang.contains('GroupMemoryBarrierWithGroupSync()') {
-		eprintln('FAIL: portable atomics/barriers were not lowered through Slang typed API')
+	if !slang.contains('counter.add(1, MemoryOrder::AcquireRelease)')
+		|| !slang.contains('counter.store(gid.x, MemoryOrder::Release)')
+		|| !slang.contains('AllMemoryBarrier()')
+		|| !slang.contains('GroupMemoryBarrierWithGroupSync()') {
+		eprintln('FAIL: portable atomics/orders/barriers were not lowered through the Slang typed API')
 		exit(1)
 	}
 	work := os.join_path(os.temp_dir(), 'rasmara_slang_compute_verify')

@@ -308,8 +308,9 @@ OpenGL, CUDA, WebGPU, CPU, and supports modules, generics, interfaces, autodiff.
 - Capability gating is explicit: Rasm capabilities are reported in artifact
   metadata and unsupported target/profile pairs are rejected with diagnostics.
   Portable atomics/barriers are implemented on both emitters; CAS result
-  structs, explicit-component matrix constructors on Slang and runtime arrays
-  on Slang are currently gated capabilities.
+  structs, strong memory orders on Slang and runtime arrays are reported as
+  capabilities, while explicit-component matrix constructors on Slang are
+  rejected.
 
 Example:
 
@@ -402,9 +403,11 @@ parsed, type-checked and lowered to WGSL with explicit bounds guards and
 uniformity validation. The canonical Slang path lowers the same portable atomics
 and barriers through typed `Atomic<T>` methods and group/device barrier intrinsics,
 verified against WGSL and SPIR-V output. Runtime-sized storage arrays are
-implemented on WGSL with `arrayLength` guards; CAS result structs, stronger memory
-orders and explicit-component matrix constructors on Slang are rejected with
-named capability diagnostics rather than emitting weaker operations. No target
+implemented on WGSL with `arrayLength` guards and on Slang as
+`RWStructuredBuffer` with a length helper; CAS result structs and stronger memory
+orders lower on Slang (`MemoryOrder::*`), while WGSL rejects stronger orders, and
+explicit-component matrix constructors on Slang are rejected with named
+capability diagnostics rather than emitting weaker operations. No target
 execution is claimed for compute; the host/runtime synchronization boundary stays
 in RasmAra/V RFC #39 integration, not in the Rasm language.
 

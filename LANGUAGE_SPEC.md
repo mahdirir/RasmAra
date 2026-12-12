@@ -169,9 +169,16 @@ is separate from ordering (when other memory becomes visible) and from execution
 synchronization (rendezvous).
 
 - Atomics have no explicit order argument in Portable Core; their guarantee is relaxed.
-- `acquire`, `release`, `acq_rel`, `seq_cst` names are NOT exposed. Adding them requires a
-  named capability and proof that every target advertising it implements the exact
-  guarantee. A requested stronger order MUST NOT silently lower to relaxed.
+- `acquire`, `release`, `acq_rel`, `seq_cst` are exposed only behind the named
+  `atomic_order_strong` capability. A requested stronger order MUST NOT silently lower
+  to relaxed: the Slang target lowers them to `MemoryOrder::*`; the WGSL target has no
+  memory-order parameter and rejects any non-relaxed order (explicit `relaxed` is
+  accepted and is the default).
+- An explicit order must be legal for the operation: a load cannot `release`, a store
+  cannot `acquire`.
+- `atomic_fence(order?)` is an optional extension: Slang lowers it to
+  `AllMemoryBarrier()`, the strongest portable fence, which is never weaker than the
+  requested order; WGSL rejects it because WGSL has no fence.
 - Scopes are implied by address space: workgroup atomics affect the workgroup; storage
   atomics affect all invocations in the dispatch. There is no explicit scope parameter in
   Portable Core. `subgroup` scope is an optional capability.
@@ -324,9 +331,11 @@ Every feature is exactly one of: (1) Portable Core, (2) named optional capabilit
 | column-major mat2/3/4, constructors, mul, transpose | Core | expanded explicitly | `-matrix-layout-column-major` + pass-through |
 | `atomic<i32/u32>` relaxed ops | Core | `atomic*` builtins (pointer argument) | `Atomic<T>` methods → real atomics on WGSL and SPIR-V |
 | `workgroup_barrier` / `storage_barrier` | Core | `workgroupBarrier()` / `storageBarrier()` | `GroupMemoryBarrierWithGroupSync()` / `DeviceMemoryBarrierWithGroupSync()` |
-| runtime-sized storage arrays with `arrayLength` | Core | `arrayLength` guard, implemented | rejected (`runtime_array` capability) |
-| CAS result struct, strong orders, subgroup scope | Capability | not implemented | not implemented |
-| acquire/release/seq_cst atomics, subgroup scope | Capability | not emitted | not emitted |
+| runtime-sized storage arrays with `arrayLength` | Core | `arrayLength` guard | `RWStructuredBuffer` + `_rasm_len` helper |
+| CAS result struct | Capability | `atomicCompareExchangeWeak` result | `compareExchange` result struct |
+| strong memory orders (`atomic_order_strong`) | Capability | rejected (`RS_ATOM_ORDER`) | `MemoryOrder::*` |
+| `atomic_fence` | Capability | rejected (no WGSL fence) | `AllMemoryBarrier()` |
+| subgroup scope | Capability | not emitted | not emitted |
 | `f16`/`f64` matrices, texture storage, bool in ABI | Capability / prohibited | not emitted | not emitted |
 
 A target advertising Portable Core MUST implement every Core guarantee. A valid Rasm

@@ -233,7 +233,7 @@ pub:
 // compile_rasm lowers a Tier-1 RS source string to WGSL or HLSL-like Slang.
 // Source errors include a line and column; target selection has no position.
 pub fn compile_rasm(src string, target ShaderLang) !string {
-	prog := parse_rasm(src) or { return error('${err}') }
+	prog := parse_rasm(src, target) or { return error('${err}') }
 	return emit_program(prog, target)
 }
 
@@ -253,7 +253,7 @@ fn attr_int(attr string) int {
 // text and a versioned description of its interface. It parses once, uses the
 // same AST as compile_rasm, and needs no graphics runtime or external tool.
 pub fn compile_rasm_artifact(src string, target ShaderLang) !(string, ShaderArtifact) {
-	prog := parse_rasm(src) or { return err }
+	prog := parse_rasm(src, target) or { return err }
 	code := emit_program(prog, target) or { return err }
 	mut entries := []EntryPointInfo{}
 	for f in prog.fns {
@@ -315,10 +315,15 @@ pub fn compile_rasm_artifact(src string, target ShaderLang) !(string, ShaderArti
 	}
 }
 
-// parse_rasm lexes and parses one RS source unit into an AST.
-fn parse_rasm(src string) !RsProgram {
+// parse_rasm lexes and parses one RS source unit into an AST. The target is
+// carried so target-specific limits (for example WGSL's lack of memory orders)
+// are reported with a source position instead of producing invalid output.
+fn parse_rasm(src string, target ShaderLang) !RsProgram {
 	toks := lex_rs(src) or { return error('${err}') }
-	mut p := RsParser{ toks: toks }
+	mut p := RsParser{
+		toks:   toks
+		target: target
+	}
 	return p.parse_program()
 }
 
@@ -443,6 +448,7 @@ struct RsParser {
 mut:
 	toks                []RsToken
 	pos                 int
+	target              ShaderLang
 	structs             map[string][]RsField
 	types               map[string]bool
 	vars                map[string]RsType
@@ -1927,6 +1933,18 @@ fn slang_call_name(name string) string {
 	return name
 }
 
+// slang_memory_order maps a Rasm memory-order name to Slang's MemoryOrder
+// enum spelling. The frontend has already rejected unknown names.
+fn slang_memory_order(order string) string {
+	return match order {
+		'acquire' { 'Acquire' }
+		'release' { 'Release' }
+		'acq_rel' { 'AcquireRelease' }
+		'seq_cst' { 'SeqCst' }
+		else { 'Relaxed' }
+	}
+}
+
 // wgsl_intrinsic_name maps Rasm intrinsic spellings to their normative WGSL
 // counterparts. Slang paths are rejected earlier when the capability is absent.
 fn wgsl_intrinsic_name(name string) string {
@@ -2200,8 +2218,18 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 					else {}
 				}
 				if method != '' {
-					return '${args[0]}.${method}(${args[1..].join(', ')})'
+					mut op_args := args[1..].clone()
+					want := atomic_op_args(e.text)
+					if want >= 0 && e.args.len > want {
+						op_args[op_args.len - 1] = 'MemoryOrder::${slang_memory_order(atomic_order_name(e.args[want]))}'
+					}
+					return '${args[0]}.${method}(${op_args.join(', ')})'
 				}
+			}
+			if slang && e.text == 'atomic_fence' {
+				// Slang has no order-specific fence; the all-memory barrier is
+				// the strongest portable fence and never weaker than the order.
+				return 'AllMemoryBarrier()'
 			}
 			if slang && e.text == 'workgroup_barrier' {
 				return 'GroupMemoryBarrierWithGroupSync()'
@@ -2209,8 +2237,14 @@ fn emit_expr_lang(e &RsExpr, slang bool) string {
 			if slang && e.text == 'storage_barrier' {
 				return 'DeviceMemoryBarrierWithGroupSync()'
 			}
-			// WGSL atomic builtins take a pointer to the atomic location.
+			// WGSL atomic builtins take a pointer to the atomic location and
+			// have no memory-order parameter. The frontend only lets explicit
+			// `relaxed` (the WGSL default) through, so the argument is dropped.
 			if !slang && args.len > 0 && e.text.starts_with('atomic_') {
+				want := atomic_op_args(e.text)
+				if want >= 0 && e.args.len > want {
+					args = args[..want]
+				}
 				args[0] = '&${args[0]}'
 			}
 			if e.text == 'texture' && args.len >= 3 {
@@ -2903,7 +2937,7 @@ pub fn compile_rasm_modules(mods []RasmModule, target ShaderLang) !string {
 			return error('rasm: duplicate module `${m.name}`')
 		}
 		names[m.name] = true
-		prog := parse_rasm(m.src) or { return error('rasm module ${m.name}: ${err}') }
+		prog := parse_rasm(m.src, target) or { return error('rasm module ${m.name}: ${err}') }
 		programs << prog
 	}
 	mut maps := []map[string]string{}

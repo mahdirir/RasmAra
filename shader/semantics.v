@@ -116,11 +116,15 @@ fn stmt_collect_caps(s RsStmt, mut out []string) {
 }
 
 fn expr_collect_caps(e &RsExpr, mut out []string) {
-	if e.kind == .call && e.text == 'atomic_fence' && 'atomic_order_strong' !in out {
-		out << 'atomic_order_strong'
-	}
-	if e.kind == .call && e.text.starts_with('atomic_') && atomic_op_args(e.text) >= 0 && e.args.len > atomic_op_args(e.text) && 'atomic_order_strong' !in out {
-		out << 'atomic_order_strong'
+	if e.kind == .call {
+		if e.text == 'atomic_fence' && 'atomic_order_strong' !in out {
+			out << 'atomic_order_strong'
+		}
+		want := atomic_op_args(e.text)
+		if want >= 0 && e.args.len > want && atomic_order_name(e.args[want]) != 'relaxed'
+			&& 'atomic_order_strong' !in out {
+			out << 'atomic_order_strong'
+		}
 	}
 	if e.kind == .call && e.text == 'texture_store' && 'texture_storage' !in out {
 		out << 'texture_storage'
@@ -334,6 +338,11 @@ fn atomic_op_args(name string) int {
 	return -1
 }
 
+// valid_memory_orders are the optional memory orders accepted after the last
+// atomic operand. Portable Core is relaxed; the others require the
+// atomic_order_strong capability (LANGUAGE_SPEC.md section 4.4).
+const valid_memory_orders = ['relaxed', 'acquire', 'release', 'acq_rel', 'seq_cst']
+
 // atomic_order_name reads an optional trailing memory-order argument. It
 // accepts either a bare identifier (acquire, ...) or a string literal.
 fn atomic_order_name(e &RsExpr) string {
@@ -371,11 +380,19 @@ fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
 		}
 		if has_order {
 			order := atomic_order_name(e.args[want])
-			if order !in ['relaxed', 'acquire', 'release', 'acq_rel', 'seq_cst'] {
+			if order !in valid_memory_orders {
 				return error(sem_err(line, col, 'RS_ATOM_ORDER', '${name} has unknown memory order `${order}`'))
 			}
-			if order != 'relaxed' {
-				// capability collected in expr_collect_caps based on arg count
+			// Match C-style ordering rules so no target receives an order it
+			// cannot honour: a load cannot release, a store cannot acquire.
+			if name == 'atomic_load' && (order == 'release' || order == 'acq_rel') {
+				return error(sem_err(line, col, 'RS_ATOM_ORDER', 'atomic_load cannot use `${order}` order'))
+			}
+			if name == 'atomic_store' && (order == 'acquire' || order == 'acq_rel') {
+				return error(sem_err(line, col, 'RS_ATOM_ORDER', 'atomic_store cannot use `${order}` order'))
+			}
+			if p.target == .wgsl && order != 'relaxed' {
+				return error(sem_err(line, col, 'RS_ATOM_ORDER', 'WGSL cannot express `${order}` order; use the slang target'))
 			}
 		}
 		if name == 'atomic_compare_exchange' {
@@ -383,6 +400,24 @@ fn (p &RsParser) check_intrinsic_semantics(e &RsExpr, line int, col int) ! {
 			val_t := p.expr_type(e.args[2], line, col) or { RsType{} }
 			if cmp_t.name != pt.elem || val_t.name != pt.elem {
 				return error(sem_err(line, col, 'RS_ATOM_ARGS', '${name} arguments must have type ${pt.elem}'))
+			}
+		}
+		return
+	}
+	if name == 'atomic_fence' {
+		if e.args.len > 1 {
+			return error(sem_err(line, col, 'RS_ATOM_ARGS', 'atomic_fence takes zero or one memory order'))
+		}
+		if p.current_stage != 'compute' {
+			return error(sem_err(line, col, 'RS_ATOM_STAGE', 'atomic_fence is compute-only in tier1'))
+		}
+		if p.target == .wgsl {
+			return error(sem_err(line, col, 'RS_ATOM_ORDER', 'atomic_fence has no WGSL lowering; use the slang target'))
+		}
+		if e.args.len == 1 {
+			order := atomic_order_name(e.args[0])
+			if order !in valid_memory_orders {
+				return error(sem_err(line, col, 'RS_ATOM_ORDER', 'atomic_fence has unknown memory order `${order}`'))
 			}
 		}
 		return

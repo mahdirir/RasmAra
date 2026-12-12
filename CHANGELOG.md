@@ -43,6 +43,14 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Atomic memory orders: explicit `relaxed` is accepted on both targets;
+  `acquire`/`release`/`acq_rel`/`seq_cst` require the `atomic_order_strong`
+  capability and lower to Slang's `MemoryOrder::*`. The WGSL target rejects
+  non-relaxed orders with `RS_ATOM_ORDER` instead of emitting invalid code.
+  `atomic_fence(order?)` validates its order and lowers to `AllMemoryBarrier()`
+  on Slang (rejected on WGSL). Order/operation mismatches (load+release,
+  store+acquire) are rejected, and explicit `relaxed` no longer reports the
+  capability.
 - `rasmara.input`: full frame-aware input state tracking. `InputState` now
   records keyboard/mouse down/pressed/released, mouse position and deltas,
   and scroll accumulation; `update`/`handle_event`, `begin_frame`/`end_frame`,
