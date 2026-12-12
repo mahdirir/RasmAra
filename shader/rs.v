@@ -563,6 +563,7 @@ fn (mut p RsParser) parse_type() !RsType {
 		if elem !in ['i32', 'u32'] {
 			return error('rasm: line ${t.line}, col ${t.col}: ${name} needs i32 or u32 element type')
 		}
+		return error('rasm: line ${t.line}, col ${t.col}: ${name} cannot be named; infer it with `let r = atomic_compare_exchange(...)` (RS_CAS_RESULT)')
 	}
 	if count >= 0 && name != 'array' {
 		return error('rasm: line ${t.line}, col ${t.col}: ${name} does not take a length')
@@ -1363,6 +1364,9 @@ fn resolve_path(p &RsParser, parts []string, line int, col int) !RsType {
 				return error('rasm: line ${line}, col ${col}: unknown field `${segment}`')
 			}
 		} else if is_cas_result_type(typ.name) {
+			if p.target == .slang {
+				return error('rasm: line ${line}, col ${col}: Slang exposes only the compare-exchange old value; use u32/i32 or the WGSL target (RS_CAS_RESULT)')
+			}
 			if segment == 'old_value' {
 				typ = RsType{ name: typ.elem }
 			} else if segment == 'exchanged' {
@@ -2446,7 +2450,9 @@ fn slang_type(t RsType) string {
 		return if t.elem == 'u32' { 'Atomic<uint>' } else { 'Atomic<int>' }
 	}
 	if is_cas_result_type(t.name) {
-		return '__atomic_compare_exchange_result<${t.elem}>'
+		// Slang's compareExchange returns the old value only; fields are
+		// rejected in resolve_path, so expose the element type directly.
+		return slang_type(RsType{ name: t.elem })
 	}
 	if t.name == 'array' && t.elem != '' && t.count > 0 {
 		elem_t := RsType{ name: t.elem }
@@ -2620,7 +2626,13 @@ fn emit_stmts(stmts []RsStmt, slang bool, indent string) string {
 				} else {
 					// WGSL `let` is immutable; a switch needs a mutable slot.
 					kw := if s.kind == .var_ || is_match { 'var' } else { 'let' }
-					out += '${indent}${kw} ${s.name}: ${typ}'
+					// The CAS result type has a reserved name and cannot be
+					// written; WGSL infers it from atomicCompareExchangeWeak.
+					if is_cas_result_type(s.typ.name) {
+						out += '${indent}${kw} ${s.name}'
+					} else {
+						out += '${indent}${kw} ${s.name}: ${typ}'
+					}
 				}
 				if !isnil(s.expr) {
 					if is_match {

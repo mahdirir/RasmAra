@@ -29,6 +29,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) -> void {
   let i: f32 = tile[gid.x]
   tile[gid.x] = i + 1.0
   atomic_add(counter, 1, relaxed)
+  let r = atomic_compare_exchange(counter, u32(0), u32(1))
+  let old: u32 = r.old_value
+  if r.exchanged {
+    atomic_add(counter, old)
+  }
   texture_store(out_tex, vec2<i32>(0, 0), vec4<f32>(1.0, 0.0, 0.0, 1.0))
   texture_barrier()
   workgroup_barrier()

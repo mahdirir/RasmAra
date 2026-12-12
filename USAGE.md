@@ -100,8 +100,9 @@ decisions. The implemented Tier-1 subset is conservative:
   set explicitly. `m[i]` returns column `i`; `m[i][j]` an element.
 - `atomic<i32/u32>` supports relaxed load/store/exchange/add/sub/min/max/and/or/xor
   on both WGSL (pointer-taking builtins) and Slang (`Atomic<T>` methods).
-  Compare-exchange returns a result struct (`atomic_cas_struct` capability). An
-  optional memory order can follow the operands: `relaxed` on both targets,
+  Compare-exchange returns a result struct (`atomic_cas_struct` capability)
+  on WGSL; on Slang it yields the old value and result fields are rejected.
+  An optional memory order can follow the operands: `relaxed` on both targets,
   stronger orders (`acquire`/`release`/`acq_rel`/`seq_cst`) on Slang behind
   `atomic_order_strong`.
   `workgroup_barrier()`/`storage_barrier()` require uniform control flow;

@@ -185,6 +185,17 @@ fn test_texture_store_type_checks() {
 	assert msg2.contains('RS_TEXTURE_TYPE'), msg2
 }
 
+fn test_cas_result_struct_is_inferred_only() {
+	src := '${compute_base} let r = atomic_compare_exchange(counter, u32(0), u32(1))\n let old: u32 = r.old_value\n let ok: bool = r.exchanged\n if ok { atomic_add(counter, old) }\n}\n'
+	wgsl := sem_ok(src, .wgsl)
+	assert wgsl.contains('let r = atomicCompareExchangeWeak(&counter, u32(0), u32(1))'), wgsl
+	assert wgsl.contains('r.old_value') && wgsl.contains('r.exchanged'), wgsl
+	msg := sem_err(src, .slang)
+	assert msg.contains('RS_CAS_RESULT'), msg
+	decl := '${compute_base} let r: atomic_cas_result<u32> = atomic_compare_exchange(counter, u32(0), u32(1))\n}\n'
+	assert sem_err(decl, .wgsl).contains('RS_CAS_RESULT')
+}
+
 fn test_integer_vector_constructor_keeps_element_type() {
 	src := '${compute_base} let a: vec2<i32> = vec2<i32>(0, 0)\n let b: vec2<u32> = vec2<u32>(1, 1)\n tile[0] = f32(a.x) + f32(b.x)\n}\n'
 	wgsl := sem_ok(src, .wgsl)

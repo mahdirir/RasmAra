@@ -43,6 +43,11 @@
   is implemented for the portable subset; target execution is not claimed.
 
 ### Added (this session's increments)
+- Compare-exchange result structs: WGSL now emits them without naming the
+  reserved `__atomic_compare_exchange_result` type (`let r = ...`), validated
+  by naga. Slang returns only the old value, so CAS result fields are rejected
+  with `RS_CAS_RESULT` instead of emitting invalid code; the type cannot be
+  named on either target.
 - Slang storage arrays are real structured buffers: fixed and runtime arrays
   of storage memory lower to `StructuredBuffer<T>` (read) or
   `RWStructuredBuffer<T>` (read_write/atomic) with the matching SRV/UAV

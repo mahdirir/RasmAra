@@ -332,7 +332,7 @@ Every feature is exactly one of: (1) Portable Core, (2) named optional capabilit
 | `atomic<i32/u32>` relaxed ops | Core | `atomic*` builtins (pointer argument) | `Atomic<T>` methods → real atomics on WGSL and SPIR-V |
 | `workgroup_barrier` / `storage_barrier` | Core | `workgroupBarrier()` / `storageBarrier()` | `GroupMemoryBarrierWithGroupSync()` / `DeviceMemoryBarrierWithGroupSync()` |
 | runtime-sized storage arrays with `arrayLength` | Core | `arrayLength` guard | `RWStructuredBuffer` + `_rasm_len` helper |
-| CAS result struct | Capability | `atomicCompareExchangeWeak` result | `compareExchange` result struct |
+| CAS result struct | Capability | `atomicCompareExchangeWeak` result (inferred) | old value only; result fields rejected |
 | strong memory orders (`atomic_order_strong`) | Capability | rejected (`RS_ATOM_ORDER`) | `MemoryOrder::*` |
 | `atomic_fence` | Capability | rejected (no WGSL fence) | `AllMemoryBarrier()` |
 | subgroup scope | Capability | `subgroup*` builtins + `enable subgroups;` | `Wave*` intrinsics; no `subgroup_barrier` |

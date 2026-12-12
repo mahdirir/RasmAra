@@ -114,7 +114,8 @@ Statuses describe what is in the tree today; no completion dates are promised.
   emission, Slang `Atomic<T>`/barrier lowering, and conservative uniformity
   rejection (including local-binding and loop propagation); CAS result struct
   for compare-exchange (`atomic_cas_result`/`atomic_compare_exchange_result`
-  with `old_value`/`exchanged`); Slang runtime arrays
+  with `old_value`/`exchanged`; WGSL emits it with an inferred type, Slang
+  exposes the old value only); Slang runtime arrays
   (`RWStructuredBuffer<T>` with `_rasm_len` helper for bounds guards); and
   subgroup builtins (`subgroup_*`, `subgroup_barrier`,
   `subgroup_invocation_id`, `subgroup_size`) behind the `subgroup_scope`
