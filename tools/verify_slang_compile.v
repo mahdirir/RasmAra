@@ -14,6 +14,9 @@ const spec = '
 struct VertexIn { position: vec3<f32>; normal: vec3<f32>; uv: vec2<f32> }
 struct VertexOut { @builtin(position) pos: vec4<f32>; @location(0) n: vec3<f32>; @location(1) uv: vec2<f32> }
 
+@group(0) @binding(0) let tex: texture2d<f32>
+@group(0) @binding(1) let samp: sampler
+
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
     mut out: VertexOut
@@ -25,7 +28,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    return vec4(in.n * 0.5 + 0.5, 1.0)
+    return texture(tex, samp, in.uv) * vec4(in.n * 0.5 + 0.5, 1.0)
 }
 '
 

@@ -14,9 +14,11 @@ import rasmara.shader
 const simple_src = '
 struct A { x: f32 }
 @group(0) @binding(0) var<uniform> weights: array<vec4, 4>
+@group(0) @binding(1) let tex: texture2d<f32>
+@group(0) @binding(2) let samp: sampler
 @fragment
 fn fs_main(in: A) -> @location(0) vec4<f32> {
-  return vec4(in.x, 0.0, 0.0, 1.0) * weights[0]
+  return texture(tex, samp, vec2<f32>(in.x, 0.5)) * weights[0]
 }
 '
 
